@@ -24,6 +24,7 @@ modules:
         CARGO_HOME: /run/build/khushu/cargo
         CARGO_NET_OFFLINE: "true"
       config-opts:
+        - -Dbuildtype=release
         - -Dgenerate_locales=auto
         - -Drequire_merged_translations=true
     sources:

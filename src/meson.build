@@ -4,7 +4,11 @@ buildtype = get_option('buildtype')
 cargo_options = []
 target_subdir = 'debug'
 
-if buildtype == 'release'
+# Cargo does not use Meson's C optimization flags. debhelper and Fedora's
+# %meson configure with --buildtype=plain and pass their own compiler flags,
+# so treat plain as a packaged build; otherwise the binary ships with Cargo's
+# dev profile.
+if buildtype == 'release' or buildtype == 'plain'
   cargo_options += ['--release']
   target_subdir = 'release'
 endif

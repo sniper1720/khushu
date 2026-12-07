@@ -120,10 +120,12 @@ If you prefer to compile Khushu manually, you must first install the required sy
 
 | Distribution | Installation Command |
 | :--- | :--- |
-| **Debian / Ubuntu** | `sudo apt install libgtk-4-dev libadwaita-1-dev libasound2-dev libssl-dev build-essential pkg-config gettext` |
-| **Fedora** | `sudo dnf install gtk4-devel libadwaita-devel alsa-lib-devel openssl-devel gcc pkgconf-pkg-config gettext` |
-| **Arch Linux** | `sudo pacman -S gtk4 libadwaita alsa-lib openssl base-devel gettext` |
-| **openSUSE** | `sudo zypper install gtk4-devel libadwaita-devel alsa-lib-devel openssl-devel gcc pkg-config gettext` |
+| **Debian / Ubuntu** | `sudo apt install libgtk-4-dev libadwaita-1-dev libasound2-dev build-essential pkg-config gettext` |
+| **Fedora** | `sudo dnf install gtk4-devel libadwaita-devel alsa-lib-devel gcc pkgconf-pkg-config gettext` |
+| **Arch Linux** | `sudo pacman -S gtk4 libadwaita alsa-lib base-devel gettext` |
+| **openSUSE** | `sudo zypper install gtk4-devel libadwaita-devel alsa-lib-devel gcc pkg-config gettext` |
+
+If `cargo` reports `Package 'alsa' not found`, install the ALSA development package listed for your distribution; the runtime package alone is insufficient. Khushu uses cpal's ALSA backend on Linux. PipeWire can provide ALSA compatibility through `pipewire-alsa`, or PulseAudio compatibility through `pipewire-pulse`, so no separate PipeWire build dependency is required.
 
 #### 2. Rust Toolchain
 Install the latest stable Rust toolchain (2024 Edition support required):

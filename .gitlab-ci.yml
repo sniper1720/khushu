@@ -17,7 +17,7 @@ check:
     - if: $CI_MERGE_REQUEST_ID
   before_script:
     - apt-get update
-    - apt-get install -y curl build-essential pkg-config gettext libssl-dev
+    - apt-get install -y curl build-essential pkg-config gettext
         libgtk-4-dev libadwaita-1-dev libasound2-dev locales
     - locale-gen en_US.UTF-8
     - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable -c clippy -c rustfmt
@@ -56,7 +56,6 @@ check:
         libgtk-4-dev
         libadwaita-1-dev
         libasound2-dev
-        libssl-dev
   script:
     - export PATH="$HOME/.cargo/bin:$PATH"
     - ln -s packaging/debian debian
@@ -82,7 +81,6 @@ check:
         libadwaita-devel
         pkgconf-pkg-config
         alsa-lib-devel
-        openssl-devel
         gettext
         rpm-build
         rpmdevtools

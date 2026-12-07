@@ -39,7 +39,7 @@ The naming convention is `DOMAIN.LANG.po` for library domains (e.g., `libadwaita
    cargo build
    cargo run
    ```
-   Khushu will automatically load `target/locale/` during development if the directory exists.
+   Khushu loads the compiled catalogs from Cargo's build output directory during development.
 5. **Commit:** Only commit the `.po` file! **Never commit the compiled `.mo` file.** The build pipelines (Flatpak/Snap/Arch) handle `.mo` compilation automatically.
 
 ## Code Contributions
@@ -48,10 +48,10 @@ Khushu is written purely in **Rust** and **GTK4 / libadwaita**. It is designed t
 
 ### Development Setup
 
-1. **Install dependencies:** You need the Rust toolchain, GTK4 development headers, and Libadwaita.
-   * Arch/Manjaro: `sudo pacman -S rust base-devel gtk4 libadwaita`
-   * Fedora: `sudo dnf install rust cargo gtk4-devel libadwaita-devel`
-   * Ubuntu/Debian: `sudo apt install rustc cargo libgtk-4-dev libadwaita-1-dev`
+1. **Install dependencies:** You need the Rust toolchain, GTK4 and libadwaita development headers, ALSA development headers, gettext, and pkg-config. The full per-distro list lives in the [Build from Source](README.md#build-from-source) table. If `cargo` reports `Package 'alsa' not found`, install the listed ALSA development package; the runtime package alone is insufficient. Khushu uses cpal's ALSA backend, which PipeWire can serve through `pipewire-alsa` or `pipewire-pulse` without a separate PipeWire build dependency. In short:
+   * Arch/Manjaro: `sudo pacman -S rust base-devel gtk4 libadwaita alsa-lib gettext`
+   * Fedora: `sudo dnf install rust cargo gtk4-devel libadwaita-devel alsa-lib-devel gcc pkgconf-pkg-config gettext`
+   * Ubuntu/Debian: `sudo apt install rustc cargo libgtk-4-dev libadwaita-1-dev libasound2-dev build-essential pkg-config gettext`
 2. **Clone and Run:**
    ```bash
    git clone https://github.com/sniper1720/khushu.git

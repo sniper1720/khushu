@@ -45,8 +45,7 @@ jobs:
             gettext \
             libgtk-4-dev \
             libadwaita-1-dev \
-            libasound2-dev \
-            libssl-dev
+            libasound2-dev
 
       - name: Build .deb
         run: |
@@ -88,7 +87,6 @@ jobs:
             libadwaita-devel \
             pkgconf-pkg-config \
             alsa-lib-devel \
-            openssl-devel \
             gettext \
             rpm-build \
             rpmdevtools

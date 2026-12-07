@@ -483,14 +483,16 @@ fn show_about_window(parent: &impl IsA<gtk::Widget>) {
             &tr("Location Policy"),
             None,
             gtk::License::Custom,
-            Some(&tr("Auto mode: XDG Desktop Portal (GeoClue). City search: Nominatim (OpenStreetMap). Manual mode: zero network traffic.")),
+            Some(&tr("Auto mode: XDG Desktop Portal (GeoClue), then Nominatim (OpenStreetMap) to name the place. City search: Nominatim (OpenStreetMap). Connected Mosque: mawaqit.net, then Nominatim to name the mosque city. Manual mode: no location network traffic.")),
         );
     about.add_legal_section(
-            &tr("Privacy Policy"),
-            None,
-            gtk::License::Custom,
-            Some(&tr("Coordinates stay on this device and are not sent to any external servers. No analytics, no telemetry, no accounts.")),
-        );
+        &tr("Privacy Policy"),
+        None,
+        gtk::License::Custom,
+        Some(&tr(
+            "Prayer times are calculated on this device in Calculated (Offline) mode. Connected Mosque mode fetches them from mawaqit.net. No analytics, no telemetry, no accounts.",
+        )),
+    );
     about.add_legal_section(
         &tr("Quran Text, Translations & Recitations"),
         None,

@@ -155,13 +155,15 @@ Khushu is designed with privacy as a core principle. Here is exactly what data l
 
 | Service | When Used | Data Sent | Purpose |
 |---------|-----------|-----------|---------|
-| **GeoClue** (D-Bus) | "Auto" location mode only | None — queries the system location service locally | Obtains GPS/network-based coordinates without any external request |
-| **OpenStreetMap Nominatim** | "City Search" and "Auto" modes | City name or coordinates | Resolves city names to coordinates (City Search) or coordinates to city names (Auto reverse geocode); subject to [OSM privacy policy](https://wiki.osmfoundation.org/wiki/Privacy_Policy) |
-| **None** | "Manual" mode | Nothing | You enter coordinates yourself — zero network traffic |
+| **GeoClue** (D-Bus) | "Auto" location mode only | Nothing from Khushu | The system location service supplies coordinates; the desktop backend may use GPS or network sources |
+| **OpenStreetMap Nominatim** | "City Search", "Auto", and Connected Mosque city naming | City name or coordinates | Resolves city names to coordinates or coordinates to city names; subject to [OSM privacy policy](https://wiki.osmfoundation.org/wiki/Privacy_Policy) |
+| **Mawaqit** | Connected Mosque mode, including daily refresh | Mosque URL | Fetches the published prayer schedule from mawaqit.net |
+| **EveryAyah (VerseByVerse Quran)** | Recitation playback when the verse is not cached | Verse audio request | Streams or downloads recitation audio from everyayah.com |
+| **None** | "Manual" location mode | Nothing | You enter coordinates yourself; no location network traffic |
 
-**Local storage:** Your latitude and longitude never leave your device in **Manual** and **City Search** modes. Only **Auto** mode sends them, to OpenStreetMap Nominatim for reverse geocoding.
+**Local storage:** Latitude and longitude stay on your device in **Manual** and **City Search** location modes. **Auto** mode sends them to OpenStreetMap Nominatim for reverse geocoding. **Connected Mosque** sends the mosque coordinates to Nominatim to name the city and fetches the schedule from mawaqit.net.
 
-**No analytics, no telemetry, no accounts.** All prayer calculations, Adkar, Hijri dates, and Qibla bearing are computed locally on your device.
+**No analytics, no telemetry, no accounts.** Prayer calculations in **Calculated (Offline)** mode, Adkar, Hijri dates, and Qibla bearing are computed locally on your device.
 
 ## Data Sources
 

@@ -20,7 +20,7 @@ Package: khushu
 Architecture: any
 Depends: ${shlibs:Depends},
          ${misc:Depends}
-Description: An all-in-one Muslim app for Linux
+Description: All-in-one Muslim app for Linux
  Khushu is a modern GNOME application that provides prayer times,
  Qibla direction, Adkar, and mosque search. It features a clean,
  adaptive UI built with GTK4 and Libadwaita.

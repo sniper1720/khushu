@@ -1,5 +1,5 @@
 name: khushu
-base: core24
+base: core26
 version: "1.3.5"
 title: Khushu
 summary: An all-in-one Muslim app for Linux
@@ -25,7 +25,7 @@ slots:
 
 apps:
   khushu:
-    command: usr/bin/khushu
+    command: bin/khushu-launch
     desktop: usr/share/applications/io.github.sniper1720.khushu.desktop
     autostart: io.github.sniper1720.khushu.desktop
     common-id: io.github.sniper1720.khushu
@@ -34,10 +34,13 @@ apps:
       - network
       - audio-playback
       - unity7
+      - gsettings
     slots:
       - dbus-khushu
 
 layout:
+  /usr/share/locale:
+    bind: $SNAP/usr/share/locale
   /usr/share/alsa:
     bind: $SNAP/usr/share/alsa
   /etc/asound.conf:
@@ -49,61 +52,70 @@ parts:
     meson-parameters:
       - --prefix=/usr
       - --wrap-mode=nofallback
+      - -Dbuildtype=release
+      - -Dextra_translations_dir=share/locale
+      # Refuse to install the subset; the snap must ship the merged GTK catalog.
+      - -Drequire_merged_translations=true
     source: .
-    build-snaps:
-      - rustup
     build-packages:
       - gettext
       - build-essential
       - pkg-config
-      - libssl-dev
       - libasound2-dev
-      - libgtk-4-dev
-      - libadwaita-1-dev
+      - cargo
+      - rustc
+      - libglib2.0-dev-bin
     stage-packages:
       - libasound2t64
       - libpulse0
       - libasound2-plugins
-    build-environment:
-      - PATH: /usr/local/bin:${PATH:-}
+    # The GNOME extension cleanup misses these runtime libraries; the
+    # gnome-core26 content snap supplies them.
+    prime:
+      - -usr/lib/*/libcairo*.so*
+      - -usr/lib/*/libfontconfig*.so*
+      - -usr/lib/*/libgdk_pixbuf*.so*
+      - -usr/lib/*/libharfbuzz*.so*
+      - -usr/lib/*/libjacknet*.so*
+      - -usr/lib/*/libjackserver*.so*
+      - -usr/lib/*/libpango*.so*
+      - -usr/lib/*/librsvg*.so*
+      # The default PCM is PulseAudio. Exclude unused A52/lavrate plugins
+      # and the FFmpeg/VBI libraries they pull in.
+      - -usr/lib/*/alsa-lib/libasound_module_pcm_a52.so
+      - -usr/lib/*/alsa-lib/libasound_module_rate_lavrate.so
+      - -usr/lib/*/libavcodec*.so*
+      - -usr/lib/*/libavutil*.so*
+      - -usr/lib/*/libavformat*.so*
+      - -usr/lib/*/libavdevice*.so*
+      - -usr/lib/*/libavfilter*.so*
+      - -usr/lib/*/libswresample*.so*
+      - -usr/lib/*/libswscale*.so*
+      - -usr/lib/*/libzvbi*.so*
+      - -usr/lib/*/libOpenCL*.so*
+      - -usr/lib/*/libSvtAv1Enc*.so*
+      - -usr/lib/*/libcodec2*.so*
+      - -usr/lib/*/libdav1d*.so*
+      - -usr/lib/*/libgsm*.so*
+      - -usr/lib/*/librav1e*.so*
+      - -usr/lib/*/libshine*.so*
+      - -usr/lib/*/libsnappy*.so*
+      - -usr/lib/*/libsoxr*.so*
+      - -usr/lib/*/libvpl*.so*
+      - -usr/lib/*/libx264*.so*
+      - -usr/lib/*/libxvidcore*.so*
     override-build: |
-      unset LD_LIBRARY_PATH
-      rustup default stable
-      CARGO_PATH="$(rustup which cargo)"
-      RUSTC_PATH="$(rustup which rustc)"
-      # Cargo wrapper: clears LD_LIBRARY_PATH so GNOME SDK's libc
-      # doesn't conflict with the Rust toolchain's cargo binary
-      printf '#!/bin/sh\nunset LD_LIBRARY_PATH\nexec %s "$@"\n' "$CARGO_PATH" > /usr/local/bin/cargo
-      chmod +x /usr/local/bin/cargo
-      ln -sf "$RUSTC_PATH" /usr/local/bin/rustc
-      # glib-compile-resources wrapper: restores LD_LIBRARY_PATH so
-      # cargo's build.rs (glib-build-tools) can find GNOME SDK's GLib
-      printf '#!/bin/sh\nexport LD_LIBRARY_PATH="/snap/gnome-46-2404-sdk/current/lib/%s:/snap/gnome-46-2404-sdk/current/usr/lib/%s:/snap/gnome-46-2404-sdk/current/usr/lib"\nexec /snap/gnome-46-2404-sdk/current/usr/bin/glib-compile-resources "$@"\n' "$CRAFT_ARCH_TRIPLET_BUILD_FOR" "$CRAFT_ARCH_TRIPLET_BUILD_FOR" > /usr/local/bin/glib-compile-resources
-      chmod +x /usr/local/bin/glib-compile-resources
-      # Force meson reconfigure to pick up our cargo wrapper
-      rm -rf "$CRAFT_PART_BUILD"
-      mkdir -p "$CRAFT_PART_BUILD"
+      set -eu
       craftctl default
 
-      # --- Fix GNOME Library Conflicts ---
-      rm -f $CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libharfbuzz*.so*
-      rm -f $CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libpango*.so*
-      rm -f $CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/librsvg*.so*
+      # Launch through a small wrapper so the platform bindtextdomain preload
+      # cannot override the catalogs shipped by this snap.
+      mkdir -p $CRAFT_PART_INSTALL/bin
+      install -m 0755 $CRAFT_PART_SRC/snap/local/khushu-launch $CRAFT_PART_INSTALL/bin/khushu-launch
 
-      # --- ALSA config ---
       mkdir -p $CRAFT_PART_INSTALL/assets
-      echo -e "pcm.!default { type pulse }\nctl.!default { type pulse }" > $CRAFT_PART_INSTALL/assets/asound.conf
+      printf 'pcm.!default { type pulse }\nctl.!default { type pulse }\n' > $CRAFT_PART_INSTALL/assets/asound.conf
 
-      # --- Locale files ---
-      for lang in ar fr es tr; do
-        merged_src="$CRAFT_PROJECT_DIR/target/locale/$lang/LC_MESSAGES"
-        dest_dir="$CRAFT_PART_INSTALL/usr/share/khushu/locale/$lang/LC_MESSAGES"
-        if [ -d "$merged_src" ]; then
-          mkdir -p "$dest_dir"
-          cp -f "$merged_src"/*.mo "$dest_dir/" 2>/dev/null || true
-        fi
-      done
-
-      # --- Icon fallback (prevent "..." tray icon in snap) ---
+      # Prevent a broken tray icon when the desktop theme lacks this symbolic icon.
       mkdir -p $CRAFT_PART_INSTALL/meta/gui/
       cp $CRAFT_PART_SRC/data/icons/hicolor/symbolic/apps/io.github.sniper1720.khushu-symbolic.svg $CRAFT_PART_INSTALL/meta/gui/io.github.sniper1720.khushu-symbolic.svg

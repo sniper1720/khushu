@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+: "${SNAP:?SNAP is not set}"
+# The GNOME content snap preloads bindtextdomain.so, which forces libadwaita
+# and GTK to the platform locale directory and overrides the catalogs shipped
+# in this snap. Remove only that entry and keep any other preloads.
+kept_preload=
+old_ifs=$IFS
+IFS=': '
+# shellcheck disable=SC2086 # LD_PRELOAD is a colon- or space-separated list.
+for entry in ${LD_PRELOAD:-}; do
+    case "$entry" in
+        *bindtextdomain.so*) ;;
+        *) kept_preload="${kept_preload:+$kept_preload:}$entry" ;;
+    esac
+done
+IFS=$old_ifs
+if [ -n "$kept_preload" ]; then
+    LD_PRELOAD=$kept_preload
+    export LD_PRELOAD
+else
+    unset LD_PRELOAD
+fi
+exec "$SNAP/usr/bin/khushu" "$@"

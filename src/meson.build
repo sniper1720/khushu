@@ -11,9 +11,46 @@ endif
 
 cargo_options_str = ' '.join(cargo_options)
 
+cargo_inputs = files(
+  'main.rs', 'adkar.rs', 'audio.rs', 'autostart.rs', 'background.rs',
+  'calendar.rs', 'config.rs', 'home_ui.rs', 'i18n.rs', 'location.rs',
+  'mawaqit.rs', 'nav_ui.rs', 'notifications.rs', 'pages.rs', 'platform.rs',
+  'qibla.rs', 'qibla_ui.rs', 'quran.rs', 'reciter_ui.rs', 'settings_ui.rs',
+  'time.rs', 'timer_controller.rs', 'tz_dialog.rs', 'welcome.rs',
+  '../build.rs', '../Cargo.toml', '../Cargo.lock',
+)
+resource_manifest = files('../data/khushu.gresource.xml')
+resource_inputs = resource_manifest + files(
+  '../data/adkar/ar.json',
+  '../data/adkar/translations/en.json',
+  '../data/adkar/translations/fr.json',
+  '../data/adkar/translations/es.json',
+  '../data/adkar/translations/tr.json',
+  '../data/adkar/translations/id.json',
+  '../data/audio/Madinah.mp3',
+  '../data/audio/Makkah.mp3',
+  '../data/icons/hicolor/scalable/apps/io.github.sniper1720.khushu.svg',
+  '../data/icons/hicolor/scalable/actions/qibla-symbolic.svg',
+  '../data/icons/hicolor/scalable/actions/noble-quran-symbolic.svg',
+  '../data/quran/chapters.json',
+  '../data/quran/pages_index.json',
+  '../data/quran/juzs.json',
+  '../data/quran/hizbs.json',
+  '../data/quran/manzils.json',
+  '../data/quran/sajdas.json',
+  '../data/quran/quran_pages_index.json',
+  '../data/quran/ar.json',
+  '../data/quran/translations/en.json',
+  '../data/quran/translations/fr.json',
+  '../data/quran/translations/es.json',
+  '../data/quran/translations/tr.json',
+  '../data/quran/translations/id.json',
+)
+
 cargo_build = custom_target('khushu-cargo-build',
   build_by_default: true,
-  input: ['main.rs'],
+  # Cargo tracks its own inputs; Meson must list them to rebuild the copied binary.
+  input: cargo_inputs + resource_inputs,
   output: [meson.project_name()],
   console: true,
   install: true,
@@ -34,13 +71,13 @@ cargo_build = custom_target('khushu-cargo-build',
 
 glib_compile_resources = find_program('glib-compile-resources')
 khushu_resources = custom_target('khushu-resources',
-  input: '../data/khushu.gresource.xml',
+  input: resource_inputs,
   output: 'khushu-resources.gresource',
   command: [
     glib_compile_resources,
     '--target=@OUTPUT@',
     '--sourcedir=' + meson.current_source_dir() + '/../data',
-    '@INPUT@'
+    resource_manifest
   ],
   install: true,
   install_dir: join_paths(datadir, 'khushu')

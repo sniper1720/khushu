@@ -52,10 +52,6 @@ pub fn get_locale_dir() -> String {
         return format!("{}/usr/share/locale", snap);
     }
 
-    if let Ok(canon) = std::fs::canonicalize("target/locale") {
-        return canon.to_string_lossy().to_string();
-    }
-
     if std::path::Path::new("po").exists() {
         return "po".to_string();
     }

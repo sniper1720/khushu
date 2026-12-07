@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn has_tool(name: &str) -> bool {
@@ -9,83 +9,77 @@ fn has_tool(name: &str) -> bool {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
-        .is_ok_and(|s| s.success())
+        .is_ok_and(|status| status.success())
 }
 
-fn run_cmd(cmd: &mut Command, context: &str) -> bool {
-    match cmd.status() {
-        Ok(status) if status.success() => true,
-        Ok(status) => {
-            println!(
-                "cargo:warning={context}: exited with {}",
-                status
-                    .code()
-                    .map_or("signal".to_string(), |c| c.to_string())
-            );
-            false
+fn build_catalogs(locale_dir: &Path, require_merged_translations: bool) {
+    let catalog_entries = fs::read_dir("po").unwrap_or_else(|error| {
+        panic!("failed to read translation catalogs: {error}");
+    });
+
+    for catalog_entry in catalog_entries {
+        let path = catalog_entry
+            .unwrap_or_else(|error| {
+                panic!("failed to read translation catalog entry: {error}");
+            })
+            .path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("po") {
+            continue;
         }
-        Err(e) => {
-            println!("cargo:warning={context}: failed to execute: {e}");
-            false
+
+        let catalog_stem = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_else(|| panic!("translation catalog has no UTF-8 name: {}", path.display()));
+        let name_parts: Vec<&str> = catalog_stem.split('.').collect();
+        let (domain, language) = match name_parts.as_slice() {
+            [language] => ("khushu", *language),
+            [domain, language] => (*domain, *language),
+            _ => panic!("unexpected translation catalog name: {catalog_stem}"),
+        };
+
+        if language == "pot" || catalog_stem.ends_with(".pot") {
+            continue;
+        }
+
+        let catalog_path = locale_dir
+            .join(language)
+            .join("LC_MESSAGES")
+            .join(format!("{domain}.mo"));
+        let requirement = if require_merged_translations && domain == "gtk40" {
+            "1"
+        } else {
+            "0"
+        };
+        let status = Command::new("sh")
+            .arg("po/build-catalog.sh")
+            .arg(&path)
+            .arg(domain)
+            .arg(language)
+            .arg(&catalog_path)
+            .arg(requirement)
+            .status()
+            .unwrap_or_else(|error| {
+                panic!("failed to run catalog builder for {domain}/{language}: {error}");
+            });
+
+        if !status.success() {
+            panic!("catalog build failed for {domain}/{language}");
         }
     }
-}
-
-fn try_merge_with_system(
-    our_po: &Path,
-    system_mo: &str,
-    mo_path: &Path,
-    tmp_dir: &Path,
-    domain: &str,
-    lang: &str,
-) -> bool {
-    let tmp_sys_po = tmp_dir.join(format!("{}_sys_{}.po", domain, lang));
-    let tmp_merged_po = tmp_dir.join(format!("{}_merged_{}.po", domain, lang));
-
-    let cleanup = || {
-        let _ = fs::remove_file(&tmp_sys_po);
-        let _ = fs::remove_file(&tmp_merged_po);
-    };
-
-    if !run_cmd(
-        Command::new("msgunfmt")
-            .arg(system_mo)
-            .arg("-o")
-            .arg(&tmp_sys_po),
-        &format!("msgunfmt {domain}/{lang}"),
-    ) {
-        cleanup();
-        return false;
-    }
-
-    if !run_cmd(
-        Command::new("msgcat")
-            .arg("--use-first")
-            .arg(our_po)
-            .arg(&tmp_sys_po)
-            .arg("-o")
-            .arg(&tmp_merged_po),
-        &format!("msgcat merge {domain}/{lang}"),
-    ) {
-        cleanup();
-        return false;
-    }
-
-    let ok = run_cmd(
-        Command::new("msgfmt")
-            .arg("-o")
-            .arg(mo_path)
-            .arg(&tmp_merged_po),
-        &format!("msgfmt merged {domain}/{lang}"),
-    );
-
-    cleanup();
-    ok
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=data/");
-    println!("cargo:rerun-if-changed=po/");
+    println!("cargo::rerun-if-changed=data/");
+    println!("cargo::rerun-if-changed=po/");
+    for variable in [
+        "KHUSHU_REQUIRE_MERGED_TRANSLATIONS",
+        "LOCALEDIR",
+        "SNAP",
+        "SNAPCRAFT_GNOME_SDK",
+    ] {
+        println!("cargo::rerun-if-env-changed={variable}");
+    }
 
     if !Path::new("data/khushu.gresource.xml").exists() {
         panic!(
@@ -100,81 +94,27 @@ fn main() {
         "khushu-resources.gresource",
     );
 
-    let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
-    let locale_dir = Path::new(&manifest_dir).join("target").join("locale");
-
-    let bundled_domains = ["gtk40", "libadwaita"];
-
-    let can_merge = has_tool("msgunfmt") && has_tool("msgcat");
-    if !can_merge {
-        println!(
-            "cargo:warning=msgunfmt/msgcat not found; \
-             bundled domains will not be merged with system catalogs"
-        );
-    }
-
-    let system_locale_dirs: Vec<String> = [
-        Some("/usr/share/locale".to_string()),
-        Some("/app/share/locale".to_string()),
-        env::var("SNAP")
-            .ok()
-            .map(|s| format!("{}/usr/share/locale", s)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-
-    if !has_tool("msgfmt") {
-        println!("cargo:warning=msgfmt not found. Is gettext installed? Skipping .po compilation.");
+    // Meson builds and installs catalogs. Direct Cargo builds generate them in OUT_DIR.
+    if env::var_os("LOCALEDIR").is_some() {
         return;
     }
 
-    if let Ok(entries) = fs::read_dir("po") {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("po") {
-                continue;
-            }
-            let file_stem = path.file_stem().unwrap().to_str().unwrap();
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set by Cargo"));
+    let locale_dir = out_dir.join("locale");
+    fs::create_dir_all(&locale_dir).expect("failed to create the catalog output directory");
+    println!("cargo::rustc-env=LOCALEDIR={}", locale_dir.display());
 
-            let parts: Vec<&str> = file_stem.split('.').collect();
-            let (domain, lang) = if parts.len() == 1 {
-                ("khushu", parts[0])
-            } else {
-                (parts[0], parts[1])
-            };
-
-            if lang == "pot" || file_stem.ends_with(".pot") {
-                continue;
-            }
-
-            let lang_dir = locale_dir.join(lang).join("LC_MESSAGES");
-            fs::create_dir_all(&lang_dir).unwrap();
-
-            let mo_path = lang_dir.join(format!("{}.mo", domain));
-
-            let is_bundled = bundled_domains.contains(&domain);
-            if is_bundled && can_merge {
-                let system_mo = system_locale_dirs
-                    .iter()
-                    .map(|dir| format!("{}/{}/LC_MESSAGES/{}.mo", dir, lang, domain))
-                    .find(|p| Path::new(p).exists());
-
-                if let Some(sys_mo) = system_mo {
-                    if try_merge_with_system(&path, &sys_mo, &mo_path, &locale_dir, domain, lang) {
-                        continue;
-                    }
-                    println!(
-                        "cargo:warning=i18n: merge failed for {domain}/{lang}, \
-                         falling back to our .po only"
-                    );
-                }
-            }
-
-            run_cmd(
-                Command::new("msgfmt").arg("-o").arg(&mo_path).arg(&path),
-                &format!("msgfmt {domain}/{lang}"),
-            );
+    let require_merged_translations =
+        env::var("KHUSHU_REQUIRE_MERGED_TRANSLATIONS").is_ok_and(|value| value == "1");
+    if !has_tool("msgfmt") {
+        if require_merged_translations {
+            panic!("merged translations require gettext, but msgfmt is missing");
         }
+        println!(
+            "cargo::warning=msgfmt not found. Is gettext installed? Skipping .po compilation."
+        );
+        return;
     }
+
+    build_catalogs(&locale_dir, require_merged_translations);
 }

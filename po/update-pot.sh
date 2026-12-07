@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# update-pot.sh — Extract new strings, add to pot in the correct section,
-# remove stale entries, refresh #: refs from source, then msgmerge all .po files.
+# update-pot.sh: extract new strings, add to pot in the correct section,
+# remove stale entries, refresh #: refs from source, then msgmerge the application .po files.
 
 cd "$(dirname "$0")/.."
 
@@ -11,13 +11,14 @@ AUTO="po/auto.pot"
 AUTO_RS="po/auto-rs.pot"
 AUTO_META="po/auto-meta.pot"
 
-# Step 1a: Extract tr() calls from .rs sources plus .desktop fields (via POTFILES.in)
+# Step 1a: Extract tr() and tr_with_args() calls from .rs sources plus .desktop fields (via POTFILES.in)
 xgettext \
   --from-code=UTF-8 \
   --package-name=khushu \
   --add-location=file \
   --msgid-bugs-address=https://github.com/sniper1720/khushu/issues \
   --keyword=tr:1 \
+  --keyword=tr_with_args:1 \
   --add-comments=TRANSLATORS: \
   --output="$AUTO_RS" \
   --files-from=po/POTFILES.in
@@ -207,7 +208,7 @@ for sec in sorted(section_data.keys()):
         existing_msgids.add(mid)
 
         if not refs:
-            # Manual entry (no #: refs) — keep unconditionally
+            # Manual entry (no #: refs): keep unconditionally
             kept.append(blk)
             continue
 
@@ -216,14 +217,14 @@ for sec in sorted(section_data.keys()):
 
         if mid not in auto_msgids:
             if has_rs:
-                # Stale .rs entry — msgid no longer extracted by xgettext.
+                # Stale .rs entry: msgid no longer extracted by xgettext.
                 # Convert to manual entry (remove #: refs) instead of deleting,
                 # because the string may still be in the app via arrays/structs
                 # that xgettext cannot extract.
                 blk = replace_refs(blk, [])
                 kept.append(blk)
             else:
-                # Stale entry from .xml.in / other sources — no longer exists
+                # Stale entry from .xml.in / other sources: no longer exists
                 # in the source. Delete it entirely.
                 pass  # skip appending
             removed += 1
@@ -360,7 +361,7 @@ for po in po/*.po; do
   fi
 done
 
-# Step 5: Guard against header corruption — a PO whose header lost its
+# Step 5: Guard against header corruption: a PO whose header lost its
 # Language field (e.g. it was recreated from the POT template) would ship
 # a broken catalog silently. Fail loudly instead.
 for po in po/*.po; do
@@ -370,7 +371,7 @@ for po in po/*.po; do
   esac
   lang=$(basename "$po" .po)
   if ! grep -Fq "Language: $lang\\n" "$po"; then
-    echo "ERROR: $po header is missing \"Language: $lang\" — refusing to continue" >&2
+    echo "ERROR: $po header is missing \"Language: $lang\"; refusing to continue" >&2
     exit 1
   fi
 done

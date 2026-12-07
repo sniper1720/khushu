@@ -1,5 +1,11 @@
 option('extra_translations', type: 'boolean', value: true,
        description: 'Install extra GTK4/Libadwaita translations for bundled locales')
 
+option('extra_translations_dir', type: 'string', value: 'share/khushu/locale',
+       description: 'Install directory for GTK4/libadwaita catalogs, relative to prefix')
+
+option('require_merged_translations', type: 'boolean', value: false,
+       description: 'Require full merged GTK catalogs for release packages')
+
 option('generate_locales', type: 'string', value: '',
        description: 'Comma-separated locales to generate via localedef (fr_FR.UTF-8,ar_SA.UTF-8), or "auto" to derive from khushu_langs dict. Used in Flatpak builds.')

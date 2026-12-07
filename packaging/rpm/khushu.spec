@@ -48,6 +48,7 @@ adaptive UI built with GTK4 and Libadwaita.
 %{_datadir}/icons/hicolor/scalable/apps/io.github.sniper1720.khushu.svg
 %{_datadir}/icons/hicolor/symbolic/apps/io.github.sniper1720.khushu-symbolic.svg
 %{_datadir}/metainfo/io.github.sniper1720.khushu.metainfo.xml
+%{_datadir}/%{name}/locale/
 %{_datadir}/%{name}/khushu-resources.gresource
 %{_datadir}/fonts/truetype/%{name}/
 %{_mandir}/man1/khushu.1*

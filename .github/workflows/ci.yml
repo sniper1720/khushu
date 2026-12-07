@@ -39,12 +39,10 @@ jobs:
       - name: Run Clippy
         run: cargo clippy -- -D warnings
 
-      - name: Build translations
+      - name: Validate translations
         run: |
-          for f in po/*.po; do
-            lang=$(basename "$f" .po)
-            mkdir -p "target/locale/$lang/LC_MESSAGES"
-            msgfmt "$f" -o "target/locale/$lang/LC_MESSAGES/khushu.mo"
+          for file in po/*.po; do
+            msgfmt -c -o /dev/null "$file"
           done
 
       - name: Run tests

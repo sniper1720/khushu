@@ -1,4 +1,4 @@
-app-id: io.github.sniper1720.khushu
+id: io.github.sniper1720.khushu
 runtime: org.gnome.Platform
 runtime-version: "51"
 sdk: org.gnome.Sdk
@@ -23,11 +23,21 @@ modules:
       env:
         CARGO_HOME: /run/build/khushu/cargo
         CARGO_NET_OFFLINE: "true"
-        CARGO_BUILD_OFFLINE: "true"
-        GETTEXT_SYSTEM: "1"
       config-opts:
         - -Dgenerate_locales=auto
+        - -Drequire_merged_translations=true
     sources:
       - type: dir
         path: ../../
+        # Keep build artifacts out of the Flatpak source tree.
+        skip:
+          - target
+          - .flatpak-builder
+          - build-dir
+          - build-test
+          - parts
+          - prime
+          - stage
+          - squashfs-root
+          - "*.snap"
       - cargo-sources.json

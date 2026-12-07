@@ -706,8 +706,14 @@ msgstr ""
 # SECTION 3: PRAYER
 # =============================================================================
 
-#: src/timer_controller.rs
-msgid "in"
+#. TRANSLATORS: Abbreviation for hours in the tray countdown, for example 8h 46m.
+#: src/background.rs src/timer_controller.rs
+msgid "h"
+msgstr ""
+
+#. TRANSLATORS: Abbreviation for minutes in the tray countdown, for example 8h 46m.
+#: src/background.rs src/timer_controller.rs
+msgid "m"
 msgstr ""
 
 #: src/timer_controller.rs
@@ -748,6 +754,24 @@ msgstr ""
 
 #: src/timer_controller.rs
 msgid "Prayer times unavailable. Retrying..."
+msgstr ""
+
+#. TRANSLATORS: {} is the prayer name. "1m" is a one-minute abbreviation.
+#: src/timer_controller.rs
+#, rust-format
+msgid "Iqamah for {} in 1m"
+msgstr ""
+
+#. TRANSLATORS: {} is the prayer name. The second {} is a minute count with the "m" abbreviation.
+#: src/timer_controller.rs
+#, rust-format
+msgid "Iqamah for {} in {}m"
+msgstr ""
+
+#. TRANSLATORS: Shown when the next prayer time has arrived, for example Fajr now.
+#: src/timer_controller.rs
+#, rust-format
+msgid "{} now"
 msgstr ""
 
 # =============================================================================
@@ -1103,6 +1127,16 @@ msgstr ""
 msgid "Run Khushu in the background when you log in."
 msgstr ""
 
+#. TRANSLATORS: Settings row. The label appears on GNOME with the AppIndicator extension.
+#: src/settings_ui.rs
+msgid "Show Countdown Next to Tray Icon"
+msgstr ""
+
+#. TRANSLATORS: Settings row subtitle. "Panel" means the GNOME top bar.
+#: src/settings_ui.rs
+msgid "Shows the next prayer and time beside the icon on GNOME. Takes panel space."
+msgstr ""
+
 #: src/settings_ui.rs src/welcome.rs
 msgid "Autostart was denied by the system."
 msgstr ""
@@ -1434,7 +1468,7 @@ msgstr ""
 msgid "Test Notification"
 msgstr ""
 
-#: src/settings_ui.rs src/timer_controller.rs
+#: src/background.rs src/settings_ui.rs src/timer_controller.rs
 msgid "It's time for"
 msgstr ""
 
@@ -1498,27 +1532,27 @@ msgstr ""
 msgid "Madinah Adhan"
 msgstr ""
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Fajr"
 msgstr ""
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Dhuhr"
 msgstr ""
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Asr"
 msgstr ""
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Maghrib"
 msgstr ""
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Isha"
 msgstr ""
 
-#: src/settings_ui.rs
+#: src/background.rs src/settings_ui.rs
 msgid "Sunrise"
 msgstr ""
 
@@ -1741,19 +1775,7 @@ msgid "Location Policy"
 msgstr ""
 
 #: src/main.rs
-msgid ""
-"Auto mode: XDG Desktop Portal (GeoClue). City search: Nominatim "
-"(OpenStreetMap). Manual mode: zero network traffic."
-msgstr ""
-
-#: src/main.rs
 msgid "Privacy Policy"
-msgstr ""
-
-#: src/main.rs
-msgid ""
-"Coordinates stay on this device and are not sent to any external servers. No "
-"analytics, no telemetry, no accounts."
 msgstr ""
 
 #: src/main.rs
@@ -1810,6 +1832,27 @@ msgstr ""
 
 #: src/settings_ui.rs
 msgid "Last updated"
+msgstr ""
+
+#. TRANSLATORS: First placeholder is the prayer name; second is the remaining time.
+#: src/background.rs src/timer_controller.rs
+#, rust-format
+msgid "{} in {}"
+msgstr ""
+
+#: src/main.rs
+msgid ""
+"Auto mode: XDG Desktop Portal (GeoClue), then Nominatim (OpenStreetMap) to "
+"name the place. City search: Nominatim (OpenStreetMap). Connected Mosque: "
+"mawaqit.net, then Nominatim to name the mosque city. Manual mode: no "
+"location network traffic."
+msgstr ""
+
+#: src/main.rs
+msgid ""
+"Prayer times are calculated on this device in Calculated (Offline) mode. "
+"Connected Mosque mode fetches them from mawaqit.net. No analytics, no "
+"telemetry, no accounts."
 msgstr ""
 
 # =============================================================================

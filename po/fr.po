@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Khushu 1.3.5\n"
 "Report-Msgid-Bugs-To: https://github.com/sniper1720/khushu/issues\n"
 "POT-Creation-Date: 2026-03-04 20:21+0100\n"
-"PO-Revision-Date: 2026-10-16 14:12+0000\n"
+"PO-Revision-Date: 2026-12-02 15:42+0000\n"
 "Last-Translator: Djalel Oukid (sniper1720)\n"
 "Language-Team: French\n"
 "Language: fr\n"
@@ -633,25 +633,34 @@ msgstr ""
 msgid ""
 "Added a latitude-substitution banner when prayer times are calculated at a "
 "substituted latitude (High-Latitude & Polar Zones)"
-msgstr "Ajout d'une bannière d'information lorsque les horaires de prière sont calculés selon une latitude de substitution (Zones de haute latitude et polaires)"
+msgstr ""
+"Ajout d'une bannière d'information lorsque les horaires de prière sont "
+"calculés selon une latitude de substitution (Zones de haute latitude et "
+"polaires)"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
 "Migrated time zone offsets from the deprecated chrono-tz to jiff with IANA "
 "2026e, fixing transition times in Morocco, British Columbia, and Alberta"
-msgstr "Migration de chrono-tz (obsolète) vers jiff avec IANA 2026e, corrigeant les heures de transition au Maroc, en Colombie-Britannique et en Alberta"
+msgstr ""
+"Migration de chrono-tz (obsolète) vers jiff avec IANA 2026e, corrigeant les "
+"heures de transition au Maroc, en Colombie-Britannique et en Alberta"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
 "Added \"Estimated\" and \"Alternative\" labels to Fajr and Isha times when "
 "calculated under high-latitude rules"
-msgstr "Ajout des étiquettes « Estimé » et « Alternatif » pour les horaires du Fajr et de l'Isha lorsqu'ils sont calculés selon les règles de haute latitude"
+msgstr ""
+"Ajout des étiquettes « Estimé » et « Alternatif » pour les horaires du Fajr "
+"et de l'Isha lorsqu'ils sont calculés selon les règles de haute latitude"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
 "Fixed an issue where prayer times disappeared during the autumn daylight-"
 "saving time (DST) transition"
-msgstr "Correction d'un problème où tous les horaires de prière disparaissaient lors du passage à l'heure d'hiver (transition DST)"
+msgstr ""
+"Correction d'un problème où tous les horaires de prière disparaissaient lors "
+"du passage à l'heure d'hiver (transition DST)"
 
 # =============================================================================
 # SECTION 2: CALENDAR
@@ -859,9 +868,15 @@ msgstr ""
 # =============================================================================
 # SECTION 3: PRAYER
 # =============================================================================
-#: src/timer_controller.rs
-msgid "in"
-msgstr "dans"
+#. TRANSLATORS: Abbreviation for hours in the tray countdown, for example 8h 46m.
+#: src/background.rs src/timer_controller.rs
+msgid "h"
+msgstr "h"
+
+#. TRANSLATORS: Abbreviation for minutes in the tray countdown, for example 8h 46m.
+#: src/background.rs src/timer_controller.rs
+msgid "m"
+msgstr "min"
 
 #: src/timer_controller.rs
 msgid "Upcoming Prayer:"
@@ -902,6 +917,24 @@ msgstr "C'est l'heure de l'Iqamah de"
 #: src/timer_controller.rs
 msgid "Prayer times unavailable. Retrying..."
 msgstr "Horaires de prière indisponibles. Nouvelle tentative..."
+
+#. TRANSLATORS: {} is the prayer name. "1m" is a one-minute abbreviation.
+#: src/timer_controller.rs
+#, rust-format
+msgid "Iqamah for {} in 1m"
+msgstr "Iqamah de {} dans 1 min"
+
+#. TRANSLATORS: {} is the prayer name. The second {} is a minute count with the "m" abbreviation.
+#: src/timer_controller.rs
+#, rust-format
+msgid "Iqamah for {} in {}m"
+msgstr "Iqamah de {} dans {} min"
+
+#. TRANSLATORS: Shown when the next prayer time has arrived, for example Fajr now.
+#: src/timer_controller.rs
+#, rust-format
+msgid "{} now"
+msgstr "{} maintenant"
 
 # =============================================================================
 # SECTION 4: QIBLA COMPASS
@@ -1253,6 +1286,20 @@ msgstr "Démarrer automatiquement"
 msgid "Run Khushu in the background when you log in."
 msgstr "Exécuter Khushu en arrière-plan à la connexion."
 
+#. TRANSLATORS: Settings row. The label appears on GNOME with the AppIndicator extension.
+#: src/settings_ui.rs
+msgid "Show Countdown Next to Tray Icon"
+msgstr ""
+"Afficher le compte à rebours à côté de l'icône de la zone de notification"
+
+#. TRANSLATORS: Settings row subtitle. "Panel" means the GNOME top bar.
+#: src/settings_ui.rs
+msgid ""
+"Shows the next prayer and time beside the icon on GNOME. Takes panel space."
+msgstr ""
+"Affiche la prochaine prière et le temps restant à côté de l'icône sous "
+"GNOME. Prend de la place dans le panneau."
+
 #: src/settings_ui.rs src/welcome.rs
 msgid "Autostart was denied by the system."
 msgstr "Le démarrage automatique a été refusé par le système."
@@ -1594,7 +1641,7 @@ msgstr "Minutes avant la prière"
 msgid "Test Notification"
 msgstr "Notification test"
 
-#: src/settings_ui.rs src/timer_controller.rs
+#: src/background.rs src/settings_ui.rs src/timer_controller.rs
 msgid "It's time for"
 msgstr "C'est l'heure de"
 
@@ -1659,27 +1706,27 @@ msgstr "Adhan de La Mecque"
 msgid "Madinah Adhan"
 msgstr "Adhan de Médine"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Fajr"
 msgstr "Fajr"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Dhuhr"
 msgstr "Dhuhr"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Asr"
 msgstr "Asr"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Maghrib"
 msgstr "Maghrib"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Isha"
 msgstr "Isha"
 
-#: src/settings_ui.rs
+#: src/background.rs src/settings_ui.rs
 msgid "Sunrise"
 msgstr "Lever du soleil"
 
@@ -1909,24 +1956,8 @@ msgid "Location Policy"
 msgstr "Politique de localisation"
 
 #: src/main.rs
-msgid ""
-"Auto mode: XDG Desktop Portal (GeoClue). City search: Nominatim "
-"(OpenStreetMap). Manual mode: zero network traffic."
-msgstr ""
-"Mode auto : GeoClue (système). Recherche de ville : Nominatim "
-"(OpenStreetMap). Mode manuel : aucun trafic réseau."
-
-#: src/main.rs
 msgid "Privacy Policy"
 msgstr "Politique de confidentialité"
-
-#: src/main.rs
-msgid ""
-"Coordinates stay on this device and are not sent to any external servers. No "
-"analytics, no telemetry, no accounts."
-msgstr ""
-"Les coordonnées restent sur cet appareil et ne sont envoyées à aucun serveur "
-"externe. Aucune analyse, aucune télémétrie, aucun compte."
 
 #: src/main.rs
 msgid "Quran Text, Translations & Recitations"
@@ -1990,6 +2021,35 @@ msgstr "À propos"
 #: src/settings_ui.rs
 msgid "Last updated"
 msgstr "Dernière mise à jour"
+
+#. TRANSLATORS: First placeholder is the prayer name; second is the remaining time.
+#: src/background.rs src/timer_controller.rs
+#, rust-format
+msgid "{} in {}"
+msgstr "{} dans {}"
+
+#: src/main.rs
+msgid ""
+"Auto mode: XDG Desktop Portal (GeoClue), then Nominatim (OpenStreetMap) to "
+"name the place. City search: Nominatim (OpenStreetMap). Connected Mosque: "
+"mawaqit.net, then Nominatim to name the mosque city. Manual mode: no "
+"location network traffic."
+msgstr ""
+"Mode Auto : portail XDG Desktop (GeoClue), puis Nominatim (OpenStreetMap) "
+"pour nommer le lieu. Recherche de ville : Nominatim (OpenStreetMap). Mosquée "
+"connectée : mawaqit.net, puis Nominatim pour nommer la ville de la mosquée. "
+"Mode Manuel : aucun trafic réseau de localisation."
+
+#: src/main.rs
+msgid ""
+"Prayer times are calculated on this device in Calculated (Offline) mode. "
+"Connected Mosque mode fetches them from mawaqit.net. No analytics, no "
+"telemetry, no accounts."
+msgstr ""
+"Les horaires de prière sont calculés sur cet appareil lorsque le mode "
+"« Calculés (hors ligne) » est sélectionné. Le mode « Mosquée connectée "
+"(URL) » les récupère depuis mawaqit.net. Aucune analyse, aucune télémétrie, "
+"aucun compte."
 
 # =============================================================================
 # SECTION 9: GENERAL & MISCELLANEOUS

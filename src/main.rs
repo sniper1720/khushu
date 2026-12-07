@@ -155,6 +155,7 @@ async fn main() {
         .application_id(APP_ID)
         .flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
+    application.set_default();
 
     let app_hold = Rc::new(RefCell::new(None));
 
@@ -217,7 +218,15 @@ async fn main() {
         } else {
             *app_hold_cmd.borrow_mut() = Some(app.hold());
             let config_for_background = config_for_cli.clone();
-            crate::timer_controller::start_prayer_timer(config_for_background, |_| {});
+            let config_for_tray = config_for_background.clone();
+            crate::timer_controller::start_prayer_timer(config_for_background, move |state| {
+                let panel_label_text = if config_for_tray.tray_countdown_label() {
+                    state.next_prayer_summary
+                } else {
+                    String::new()
+                };
+                crate::background::update_tray_status(state.tray_status_text, panel_label_text);
+            });
             crate::background::setup_background();
         }
 
@@ -413,6 +422,7 @@ fn build_main_ui(app: &Application, config: AppConfig) {
         crate::audio::stop();
     });
 
+    let config_for_tray = config.clone();
     start_prayer_timer(config.clone(), move |state| {
         use timer_controller::PrayerState;
         let PrayerState {
@@ -420,10 +430,19 @@ fn build_main_ui(app: &Application, config: AppConfig) {
             hijri_text,
             location_text,
             next_prayer_name,
+            tray_status_text,
+            next_prayer_summary,
             adhan_playing,
             adhan_prayer_name,
             is_iqamah,
         } = state;
+
+        let panel_label_text = if config_for_tray.tray_countdown_label() {
+            next_prayer_summary
+        } else {
+            String::new()
+        };
+        crate::background::update_tray_status(tray_status_text, panel_label_text);
 
         if is_iqamah {
             hero.add_css_class("warning");

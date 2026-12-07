@@ -7,7 +7,7 @@ use chrono::{Duration, Local, NaiveDate};
 use crate::adkar;
 
 use crate::config::AppConfig;
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with_args};
 use crate::location;
 use crate::notifications::show_notification;
 use crate::time::{
@@ -19,9 +19,20 @@ pub struct PrayerState {
     pub hijri_text: String,
     pub location_text: String,
     pub next_prayer_name: String,
+    /// Minute-precision tray menu summary. The tray refresh compares strings, so
+    /// this changes once a minute instead of once a second like `hero_text`.
+    pub tray_status_text: String,
+    /// Next-prayer text for the optional panel label (`XAyatanaLabel`).
+    pub next_prayer_summary: String,
     pub adhan_playing: bool,
     pub adhan_prayer_name: Option<String>,
     pub is_iqamah: bool,
+}
+
+struct IqamahDisplay {
+    hero_text: String,
+    prayer_name: String,
+    remaining_minutes: i64,
 }
 
 type IqamahCountdown = Rc<RefCell<Option<(String, chrono::DateTime<chrono::Local>)>>>;
@@ -148,6 +159,34 @@ fn mawaqit_cache_fetched_today(
     cache.is_some_and(|cache| cache.fetched_on == today.to_string())
 }
 
+fn minutes_remaining(seconds: i64) -> i64 {
+    (seconds.max(0) + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE
+}
+
+fn format_countdown_short(name: &str, duration: Duration) -> String {
+    let total_minutes = minutes_remaining(duration.num_seconds());
+    let remaining_text = if total_minutes < 60 {
+        format!(
+            "{}{}",
+            total_minutes,
+            // TRANSLATORS: Abbreviation for minutes in the tray countdown, for example 8h 46m.
+            tr("m")
+        )
+    } else {
+        format!(
+            "{}{} {:02}{}",
+            total_minutes / 60,
+            // TRANSLATORS: Abbreviation for hours in the tray countdown, for example 8h 46m.
+            tr("h"),
+            total_minutes % 60,
+            // TRANSLATORS: Abbreviation for minutes in the tray countdown, for example 8h 46m.
+            tr("m")
+        )
+    };
+    // TRANSLATORS: First placeholder is the prayer name; second is the remaining time.
+    tr_with_args("{} in {}", &[&tr(name), &remaining_text])
+}
+
 fn assemble_prayer_state(
     next: Option<(String, chrono::DateTime<Local>)>,
     now: chrono::DateTime<Local>,
@@ -155,30 +194,58 @@ fn assemble_prayer_state(
     location_text: String,
     adhan_playing: bool,
     adhan_prayer_name: Option<String>,
-    iqamah_hero: Option<String>,
+    iqamah_display: Option<IqamahDisplay>,
 ) -> PrayerState {
     match next {
         Some((name, time)) => {
             let duration = time.signed_duration_since(now);
-            let hero_text = if duration.num_seconds() > 0 {
-                let total_seconds = duration.num_seconds();
-                format!(
-                    "{} {} {:02}:{:02}:{:02}",
-                    tr(&name),
-                    tr("in"),
+            let total_seconds = duration.num_seconds();
+            let hero_text = if total_seconds > 0 {
+                let countdown = format!(
+                    "{:02}:{:02}:{:02}",
                     total_seconds / SECONDS_PER_HOUR,
                     (total_seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE,
                     total_seconds % SECONDS_PER_MINUTE,
-                )
+                );
+                // TRANSLATORS: First placeholder is the prayer name; second is the remaining time.
+                tr_with_args("{} in {}", &[&tr(&name), &countdown])
             } else {
                 format!("{} {}", tr("It's time for"), tr(&name))
             };
-            let is_iqamah = iqamah_hero.is_some();
+            let next_prayer_summary = if total_seconds > 0 {
+                format_countdown_short(&name, duration)
+            } else {
+                // TRANSLATORS: Shown when the next prayer time has arrived, for example Fajr now.
+                tr_with_args("{} now", &[&tr(&name)])
+            };
+            let next_prayer_status = next_prayer_summary.clone();
+            let is_iqamah = iqamah_display.is_some();
+            let (hero_text, tray_status_text) = match iqamah_display {
+                Some(IqamahDisplay {
+                    hero_text,
+                    prayer_name,
+                    remaining_minutes,
+                }) => {
+                    let prayer_name = tr(&prayer_name);
+                    let tray_status_text = if remaining_minutes <= 1 {
+                        // TRANSLATORS: {} is the prayer name. "1m" is a one-minute abbreviation.
+                        tr_with_args("Iqamah for {} in 1m", &[&prayer_name])
+                    } else {
+                        let remaining_minutes = remaining_minutes.to_string();
+                        // TRANSLATORS: {} is the prayer name. The second {} is a minute count with the "m" abbreviation.
+                        tr_with_args("Iqamah for {} in {}m", &[&prayer_name, &remaining_minutes])
+                    };
+                    (hero_text, tray_status_text)
+                }
+                None => (hero_text, next_prayer_status),
+            };
             PrayerState {
-                hero_text: iqamah_hero.unwrap_or(hero_text),
+                hero_text,
                 hijri_text,
                 location_text,
                 next_prayer_name: name,
+                tray_status_text,
+                next_prayer_summary,
                 adhan_playing,
                 adhan_prayer_name,
                 is_iqamah,
@@ -189,6 +256,8 @@ fn assemble_prayer_state(
             hijri_text,
             location_text,
             next_prayer_name: String::new(),
+            tray_status_text: tr("Prayer times unavailable. Retrying..."),
+            next_prayer_summary: String::new(),
             adhan_playing,
             adhan_prayer_name,
             is_iqamah: false,
@@ -446,16 +515,15 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                 *upcoming_notified_at.borrow_mut() = Some(*time);
             }
 
-            if is_core_timer {
-                let iqamah_countdown_update = today_schedule.as_ref().and_then(|schedule| {
-                    iqamah_countdown_target(schedule, now, &config.iqamah_minutes())
-                });
-                let iqamah_countdown_changed =
-                    *iqamah_countdown.borrow() != iqamah_countdown_update;
-                if iqamah_countdown_changed {
-                    *iqamah_countdown.borrow_mut() = iqamah_countdown_update;
-                }
+            let iqamah_countdown_update = today_schedule.as_ref().and_then(|schedule| {
+                iqamah_countdown_target(schedule, now, &config.iqamah_minutes())
+            });
+            let iqamah_countdown_changed = *iqamah_countdown.borrow() != iqamah_countdown_update;
+            if iqamah_countdown_changed {
+                *iqamah_countdown.borrow_mut() = iqamah_countdown_update;
+            }
 
+            if is_core_timer {
                 let mut handled = prayers_handled.borrow_mut();
                 if let Some(ref scan_schedule) = today_schedule {
                     for (scan_name, scan_time) in [
@@ -652,49 +720,56 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
             if is_core_timer && adhan_ended {
                 let should_notify = {
                     let state = iqamah_countdown.borrow();
-                    state.as_ref().is_some_and(|(_iq_name, iq_end)| {
-                        let remaining = iq_end.signed_duration_since(now).num_seconds();
+                    state.as_ref().is_some_and(|(_iqamah_name, iqamah_end)| {
+                        let remaining = iqamah_end.signed_duration_since(now).num_seconds();
                         remaining <= 0
                             && iqamah_notified_at
                                 .borrow()
-                                .is_none_or(|notified_time| notified_time < *iq_end)
+                                .is_none_or(|notified_time| notified_time < *iqamah_end)
                     })
                 };
                 if should_notify
                     && config.iqamah_notify()
                     && !config.adhan_only_mode()
-                    && let Some((iq_name, iq_end)) = iqamah_countdown.borrow().as_ref().cloned()
+                    && let Some((iqamah_name, iqamah_end)) =
+                        iqamah_countdown.borrow().as_ref().cloned()
                 {
                     show_notification(
-                        &format!("{} {}", tr("Iqamah"), tr(&iq_name)),
-                        &format!("{} {}.", tr("It is time for Iqamah of"), tr(&iq_name)),
+                        &format!("{} {}", tr("Iqamah"), tr(&iqamah_name)),
+                        &format!("{} {}.", tr("It is time for Iqamah of"), tr(&iqamah_name)),
                         false,
                         &tr("Open Khushu"),
                         &tr("Stop Adhan"),
                     );
-                    *iqamah_notified_at.borrow_mut() = Some(iq_end);
+                    *iqamah_notified_at.borrow_mut() = Some(iqamah_end);
                 }
             }
         }
 
-        let iqamah_hero = {
+        let iqamah_display = {
             let state = iqamah_countdown.borrow();
-            state.as_ref().and_then(|(iq_name, iq_end)| {
-                let remaining = iq_end.signed_duration_since(now);
+            if let Some((iqamah_name, iqamah_end)) = state.as_ref() {
+                let remaining = iqamah_end.signed_duration_since(now);
                 if remaining.num_seconds() > 0 {
                     let remaining_minutes = remaining.num_minutes();
                     let remaining_seconds = remaining.num_seconds() % SECONDS_PER_MINUTE;
-                    Some(format!(
-                        "{} {} {:02}:{:02}",
-                        tr("Iqamah"),
-                        tr(iq_name),
-                        remaining_minutes,
-                        remaining_seconds
-                    ))
+                    Some(IqamahDisplay {
+                        hero_text: format!(
+                            "{} {} {:02}:{:02}",
+                            tr("Iqamah"),
+                            tr(iqamah_name),
+                            remaining_minutes,
+                            remaining_seconds
+                        ),
+                        prayer_name: iqamah_name.clone(),
+                        remaining_minutes: minutes_remaining(remaining.num_seconds()),
+                    })
                 } else {
                     None
                 }
-            })
+            } else {
+                None
+            }
         };
 
         on_state(assemble_prayer_state(
@@ -704,7 +779,7 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
             location_text,
             adhan_playing,
             adhan_for_prayer.borrow().clone(),
-            iqamah_hero,
+            iqamah_display,
         ));
 
         gtk4::glib::ControlFlow::Continue
@@ -1049,6 +1124,11 @@ mod tests {
 
         assert_eq!(state.hero_text, tr("Prayer times unavailable. Retrying..."));
         assert_eq!(state.next_prayer_name, "");
+        assert_eq!(
+            state.tray_status_text,
+            tr("Prayer times unavailable. Retrying...")
+        );
+        assert_eq!(state.next_prayer_summary, "");
         assert!(!state.is_iqamah);
     }
 
@@ -1085,8 +1165,16 @@ mod tests {
 
         assert_eq!(state.next_prayer_name, "Dhuhr");
         assert_eq!(
+            state.tray_status_text,
+            format_countdown_short("Dhuhr", Duration::minutes(90))
+        );
+        assert_eq!(
+            state.next_prayer_summary,
+            format_countdown_short("Dhuhr", Duration::minutes(90))
+        );
+        assert_eq!(
             state.hero_text,
-            format!("{} {} {:02}:{:02}:{:02}", tr("Dhuhr"), tr("in"), 1, 30, 0)
+            tr_with_args("{} in {}", &[&tr("Dhuhr"), "01:30:00"])
         );
         assert!(!state.is_iqamah);
     }
@@ -1095,7 +1183,7 @@ mod tests {
     fn assemble_prayer_state_prefers_iqamah_hero_when_active() {
         let now = Local::now();
         let next = (String::from("Dhuhr"), now + Duration::minutes(90));
-        let iqamah_hero = String::from("Iqamah Dhuhr 00:05");
+        let iqamah_hero = String::from("Iqamah Fajr 00:05");
 
         let state = assemble_prayer_state(
             Some(next),
@@ -1104,11 +1192,88 @@ mod tests {
             String::new(),
             false,
             None,
-            Some(iqamah_hero.clone()),
+            Some(IqamahDisplay {
+                hero_text: iqamah_hero.clone(),
+                prayer_name: "Fajr".to_string(),
+                remaining_minutes: 5,
+            }),
         );
 
         assert_eq!(state.hero_text, iqamah_hero);
+        assert_eq!(
+            state.tray_status_text,
+            tr_with_args("Iqamah for {} in {}m", &[&tr("Fajr"), "5"])
+        );
+        assert_eq!(
+            state.next_prayer_summary,
+            format_countdown_short("Dhuhr", Duration::minutes(90))
+        );
         assert!(state.is_iqamah);
+    }
+
+    #[test]
+    fn assemble_prayer_state_uses_singular_iqamah_minute() {
+        let now = Local::now();
+        let next = (String::from("Dhuhr"), now + Duration::minutes(90));
+
+        let state = assemble_prayer_state(
+            Some(next),
+            now,
+            String::new(),
+            String::new(),
+            false,
+            None,
+            Some(IqamahDisplay {
+                hero_text: String::from("Iqamah Fajr 00:30"),
+                prayer_name: "Fajr".to_string(),
+                remaining_minutes: 1,
+            }),
+        );
+
+        assert_eq!(
+            state.tray_status_text,
+            tr_with_args("Iqamah for {} in 1m", &[&tr("Fajr")])
+        );
+    }
+
+    #[test]
+    fn format_countdown_short_uses_units() {
+        let minutes = format!("17{}", tr("m"));
+        assert_eq!(
+            format_countdown_short("Fajr", Duration::minutes(17)),
+            tr_with_args("{} in {}", &[&tr("Fajr"), minutes.as_str()])
+        );
+        let hours_minutes = format!("1{} 23{}", tr("h"), tr("m"));
+        assert_eq!(
+            format_countdown_short("Fajr", Duration::minutes(83)),
+            tr_with_args("{} in {}", &[&tr("Fajr"), hours_minutes.as_str()])
+        );
+        let one_minute = format!("1{}", tr("m"));
+        assert_eq!(
+            format_countdown_short("Fajr", Duration::seconds(59)),
+            tr_with_args("{} in {}", &[&tr("Fajr"), one_minute.as_str()])
+        );
+    }
+
+    #[test]
+    fn assemble_prayer_state_summarizes_arrival() {
+        let now = Local::now();
+        let next = (String::from("Dhuhr"), now - Duration::minutes(1));
+
+        let state = assemble_prayer_state(
+            Some(next),
+            now,
+            String::new(),
+            String::new(),
+            false,
+            None,
+            None,
+        );
+
+        assert_eq!(
+            state.next_prayer_summary,
+            tr_with_args("{} now", &[&tr("Dhuhr")])
+        );
     }
 
     #[test]

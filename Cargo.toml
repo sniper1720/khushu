@@ -12,7 +12,7 @@ repository = "https://github.com/sniper1720/khushu"
 chrono = "0.4"
 jiff = { version = "0.2.38", default-features = false, features = ["std", "tz-fat", "perf-inline", "tzdb-bundle-always"] }
 gtk4 = { version = "0.11", features = ["v4_10"] }
-ksni = "0.3"
+ksni = { version = "0.3.8", features = ["ayatana"] }
 libadwaita = { version = "0.9", features = ["v1_5"] }
 rodio = "0.22"
 mawaqit = "0.5"

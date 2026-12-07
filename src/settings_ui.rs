@@ -336,6 +336,7 @@ pub struct SettingsUiContext {
     pub theme_row: ComboRow,
     pub theme_model: gtk::StringList,
     pub autostart_toggle: adw::SwitchRow,
+    pub panel_label_toggle: adw::SwitchRow,
 
     pub fonts_heading: gtk::Label,
     pub fonts_desc: gtk::Label,
@@ -689,6 +690,22 @@ pub fn setup_settings_ui<'a>(
         }
     });
     general_group.add(&autostart_toggle);
+
+    let panel_label_toggle = adw::SwitchRow::builder()
+        // TRANSLATORS: Settings row. The label appears on GNOME with the AppIndicator extension.
+        .title(tr("Show Countdown Next to Tray Icon"))
+        // TRANSLATORS: Settings row subtitle. "Panel" means the GNOME top bar.
+        .subtitle(tr(
+            "Shows the next prayer and time beside the icon on GNOME. Takes panel space.",
+        ))
+        .build();
+    panel_label_toggle.set_active(config.tray_countdown_label());
+    let config_panel_label = config.clone();
+    panel_label_toggle.connect_active_notify(move |row| {
+        config_panel_label.set_tray_countdown_label(row.is_active());
+        config_panel_label.save();
+    });
+    general_group.add(&panel_label_toggle);
 
     let (fonts_heading, fonts_desc) = append_settings_section_heading(
         settings_box,
@@ -2086,6 +2103,7 @@ pub fn setup_settings_ui<'a>(
         theme_row: theme_row.clone(),
         theme_model: theme_model.clone(),
         autostart_toggle,
+        panel_label_toggle,
 
         fonts_heading,
         fonts_desc,
@@ -2193,6 +2211,12 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
     ctx.autostart_toggle.set_title(&tr("Start Automatically"));
     ctx.autostart_toggle
         .set_subtitle(&tr("Run Khushu in the background when you log in."));
+
+    ctx.panel_label_toggle
+        .set_title(&tr("Show Countdown Next to Tray Icon"));
+    ctx.panel_label_toggle.set_subtitle(&tr(
+        "Shows the next prayer and time beside the icon on GNOME. Takes panel space.",
+    ));
 
     ctx.fonts_heading.set_label(&tr("Fonts"));
     ctx.fonts_desc.set_label(&tr(

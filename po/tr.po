@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: Khushu 1.3.5\n"
 "Report-Msgid-Bugs-To: https://github.com/sniper1720/khushu/issues\n"
 "POT-Creation-Date: 2026-03-04 20:21+0100\n"
-"PO-Revision-Date: 2026-10-16 14:12+0000\n"
+"PO-Revision-Date: 2026-12-02 15:42+0000\n"
 "Last-Translator: Djalel Oukid (sniper1720)\n"
 "Language-Team: Turkish\n"
 "Language: tr\n"
@@ -587,25 +587,33 @@ msgstr "Namaz vakti hesaplama kütüphanesi mawaqit 0.4 sürümüne güncellendi
 msgid ""
 "Added a latitude-substitution banner when prayer times are calculated at a "
 "substituted latitude (High-Latitude & Polar Zones)"
-msgstr "Namaz vakitleri ikame edilmiş bir enlemde hesaplandığında bilgi bandı eklendi (Yüksek enlem ve kutup bölgeleri)"
+msgstr ""
+"Namaz vakitleri ikame edilmiş bir enlemde hesaplandığında bilgi bandı "
+"eklendi (Yüksek enlem ve kutup bölgeleri)"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
 "Migrated time zone offsets from the deprecated chrono-tz to jiff with IANA "
 "2026e, fixing transition times in Morocco, British Columbia, and Alberta"
-msgstr "Kullanımdan kaldırılan chrono-tz yerine jiff ve IANA 2026e veritabanına geçilerek Fas, Britanya Kolombiyası ve Alberta'daki saat geçişleri düzeltildi"
+msgstr ""
+"Kullanımdan kaldırılan chrono-tz yerine jiff ve IANA 2026e veritabanına "
+"geçilerek Fas, Britanya Kolombiyası ve Alberta'daki saat geçişleri düzeltildi"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
 "Added \"Estimated\" and \"Alternative\" labels to Fajr and Isha times when "
 "calculated under high-latitude rules"
-msgstr "Yüksek enlem kuralları uygulandığında Sabah ve Yatsı vakitlerine \"Tahmini\" ve \"Alternatif\" etiketleri eklendi"
+msgstr ""
+"Yüksek enlem kuralları uygulandığında Sabah ve Yatsı vakitlerine \"Tahmini\" "
+"ve \"Alternatif\" etiketleri eklendi"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
 "Fixed an issue where prayer times disappeared during the autumn daylight-"
 "saving time (DST) transition"
-msgstr "Sonbahar yaz saati uygulaması (DST) geçişinde tüm namaz vakitlerinin kaybolma sorunu düzeltildi"
+msgstr ""
+"Sonbahar yaz saati uygulaması (DST) geçişinde tüm namaz vakitlerinin "
+"kaybolma sorunu düzeltildi"
 
 # =============================================================================
 # SECTION 2: CALENDAR
@@ -813,9 +821,15 @@ msgstr ""
 # =============================================================================
 # SECTION 3: PRAYER
 # =============================================================================
-#: src/timer_controller.rs
-msgid "in"
-msgstr "sonra"
+#. TRANSLATORS: Abbreviation for hours in the tray countdown, for example 8h 46m.
+#: src/background.rs src/timer_controller.rs
+msgid "h"
+msgstr "sa"
+
+#. TRANSLATORS: Abbreviation for minutes in the tray countdown, for example 8h 46m.
+#: src/background.rs src/timer_controller.rs
+msgid "m"
+msgstr "dk"
 
 #: src/timer_controller.rs
 msgid "Upcoming Prayer:"
@@ -856,6 +870,24 @@ msgstr "Kamet vakti geldi:"
 #: src/timer_controller.rs
 msgid "Prayer times unavailable. Retrying..."
 msgstr "Namaz vakitleri kullanılamıyor. Tekrar deneniyor..."
+
+#. TRANSLATORS: {} is the prayer name. "1m" is a one-minute abbreviation.
+#: src/timer_controller.rs
+#, rust-format
+msgid "Iqamah for {} in 1m"
+msgstr "{} kameti 1 dk sonra"
+
+#. TRANSLATORS: {} is the prayer name. The second {} is a minute count with the "m" abbreviation.
+#: src/timer_controller.rs
+#, rust-format
+msgid "Iqamah for {} in {}m"
+msgstr "{} kameti {} dk sonra"
+
+#. TRANSLATORS: Shown when the next prayer time has arrived, for example Fajr now.
+#: src/timer_controller.rs
+#, rust-format
+msgid "{} now"
+msgstr "{} vakti"
 
 # =============================================================================
 # SECTION 4: QIBLA COMPASS
@@ -1206,6 +1238,19 @@ msgstr "Otomatik Başlat"
 msgid "Run Khushu in the background when you log in."
 msgstr "Oturum açtığınızda Khushu'yu arka planda çalıştır."
 
+#. TRANSLATORS: Settings row. The label appears on GNOME with the AppIndicator extension.
+#: src/settings_ui.rs
+msgid "Show Countdown Next to Tray Icon"
+msgstr "Sistem tepsisi simgesinin yanında geri sayımı göster"
+
+#. TRANSLATORS: Settings row subtitle. "Panel" means the GNOME top bar.
+#: src/settings_ui.rs
+msgid ""
+"Shows the next prayer and time beside the icon on GNOME. Takes panel space."
+msgstr ""
+"GNOME'da bir sonraki namazı ve kalan süreyi simgenin yanında gösterir. "
+"Panelde yer kaplar."
+
 #: src/settings_ui.rs src/welcome.rs
 msgid "Autostart was denied by the system."
 msgstr "Otomatik başlatma sistem tarafından reddedildi."
@@ -1542,7 +1587,7 @@ msgstr "Namazdan önceki dakika"
 msgid "Test Notification"
 msgstr "Test Bildirimi"
 
-#: src/settings_ui.rs src/timer_controller.rs
+#: src/background.rs src/settings_ui.rs src/timer_controller.rs
 msgid "It's time for"
 msgstr "Vakit girdi:"
 
@@ -1606,27 +1651,27 @@ msgstr "Mekke Ezanı"
 msgid "Madinah Adhan"
 msgstr "Medine Ezanı"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Fajr"
 msgstr "Sabah"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Dhuhr"
 msgstr "Öğle"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Asr"
 msgstr "İkindi"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Maghrib"
 msgstr "Akşam"
 
-#: src/settings_ui.rs
+#: src/settings_ui.rs src/background.rs
 msgid "Isha"
 msgstr "Yatsı"
 
-#: src/settings_ui.rs
+#: src/background.rs src/settings_ui.rs
 msgid "Sunrise"
 msgstr "Güneş"
 
@@ -1855,24 +1900,8 @@ msgid "Location Policy"
 msgstr "Konum Politikası"
 
 #: src/main.rs
-msgid ""
-"Auto mode: XDG Desktop Portal (GeoClue). City search: Nominatim "
-"(OpenStreetMap). Manual mode: zero network traffic."
-msgstr ""
-"Otomatik mod: GeoClue (sistem). Şehir arama: Nominatim (OpenStreetMap). "
-"Manuel mod: sıfır ağ trafiği."
-
-#: src/main.rs
 msgid "Privacy Policy"
 msgstr "Gizlilik Politikası"
-
-#: src/main.rs
-msgid ""
-"Coordinates stay on this device and are not sent to any external servers. No "
-"analytics, no telemetry, no accounts."
-msgstr ""
-"Koordinatlar bu cihazda kalır ve dış sunuculara gönderilmez. Analitik yok, "
-"telemetri yok, hesap yok."
 
 #: src/main.rs
 msgid "Quran Text, Translations & Recitations"
@@ -1936,6 +1965,34 @@ msgstr "Hakkında"
 #: src/settings_ui.rs
 msgid "Last updated"
 msgstr "Son güncelleme"
+
+#. TRANSLATORS: First placeholder is the prayer name; second is the remaining time.
+#: src/background.rs src/timer_controller.rs
+#, rust-format
+msgid "{} in {}"
+msgstr "{} {} sonra"
+
+#: src/main.rs
+msgid ""
+"Auto mode: XDG Desktop Portal (GeoClue), then Nominatim (OpenStreetMap) to "
+"name the place. City search: Nominatim (OpenStreetMap). Connected Mosque: "
+"mawaqit.net, then Nominatim to name the mosque city. Manual mode: no "
+"location network traffic."
+msgstr ""
+"Otomatik mod: XDG Masaüstü Portalı (GeoClue), ardından yeri adlandırmak için "
+"Nominatim (OpenStreetMap). Şehir arama: Nominatim (OpenStreetMap). Bağlı "
+"Cami: mawaqit.net, ardından caminin şehrini adlandırmak için Nominatim. Manuel "
+"mod: konum için ağ trafiği yok."
+
+#: src/main.rs
+msgid ""
+"Prayer times are calculated on this device in Calculated (Offline) mode. "
+"Connected Mosque mode fetches them from mawaqit.net. No analytics, no "
+"telemetry, no accounts."
+msgstr ""
+"Namaz vakitleri «Hesaplanan (Çevrimdışı)» modu seçildiğinde bu cihazda "
+"hesaplanır. «Bağlı Cami (URL)» modunda mawaqit.net üzerinden alınır. "
+"Analitik yok, telemetri yok, hesap yok."
 
 # =============================================================================
 # SECTION 9: GENERAL & MISCELLANEOUS

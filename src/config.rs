@@ -247,6 +247,8 @@ pub struct AppConfigData {
     pub adhan_muted: bool,
     #[serde(default = "default_autostart")]
     pub autostart: bool,
+    #[serde(default)]
+    pub tray_countdown_label: bool,
     // Migrated from v0 single-bookmark fields: serde reads these via alias to migrate
     // into quran_bookmarks. Can be removed once all users are on schema version >= 1.
     #[serde(
@@ -329,6 +331,7 @@ impl Default for AppConfigData {
             adhan_volume: 1.0,
             adhan_muted: false,
             autostart: default_autostart(),
+            tray_countdown_label: false,
             quran_bookmark_surah_number: None,
             quran_bookmark_page: None,
             quran_bookmarks: Vec::new(),
@@ -716,6 +719,13 @@ impl AppConfig {
     }
     pub fn set_autostart(&self, autostart: bool) {
         self.imp().data.borrow_mut().autostart = autostart;
+    }
+
+    pub fn tray_countdown_label(&self) -> bool {
+        self.imp().data.borrow().tray_countdown_label
+    }
+    pub fn set_tray_countdown_label(&self, tray_countdown_label: bool) {
+        self.imp().data.borrow_mut().tray_countdown_label = tray_countdown_label;
     }
 
     pub fn quran_bookmarks(&self) -> Vec<QuranBookmark> {
@@ -1208,6 +1218,18 @@ mod tests {
     fn test_default_time_format() {
         let config = AppConfigData::default();
         assert_eq!(config.time_format, TimeFormat::Auto);
+    }
+
+    #[test]
+    fn test_tray_countdown_label_default_and_roundtrip() {
+        let config = AppConfigData::default();
+        assert!(!config.tray_countdown_label);
+
+        let json = serde_json::to_value(&config).unwrap();
+        assert_eq!(json["tray_countdown_label"], false);
+
+        let parsed: AppConfigData = serde_json::from_value(json).unwrap();
+        assert!(!parsed.tray_countdown_label);
     }
 
     #[test]

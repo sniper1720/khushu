@@ -56,6 +56,7 @@ Named after the state of heart-presence and humility in prayer (Salah), the app 
 - **Hijri Calendar**: Current Hijri date displayed on dashboard.
 - **Secure Configuration**: Your sensitive settings (like latitude/longitude) are stored locally with restricted file permissions.
 - **Modern UI**: Native Libadwaita interface with adaptive dark mode and system tray integration.
+- **Tray Countdown**: Shows the next prayer and remaining time beside the tray icon on GNOME Shell. (Requires the AppIndicator extension.)
 
 ## What's Next? (Roadmap)
 

@@ -318,6 +318,15 @@ pub fn tr(key: &str) -> String {
     key.to_string()
 }
 
+/// Fill `{}` placeholders in a translated string from left to right.
+pub(crate) fn tr_with_args(key: &str, args: &[&str]) -> String {
+    let mut text = tr(key);
+    for arg in args {
+        text = text.replacen("{}", arg, 1);
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

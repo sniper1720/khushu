@@ -8,9 +8,6 @@ on:
 permissions:
   contents: write
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 # ===========================================================================
 jobs:
   # -------------------------------------------------------------------------
@@ -24,7 +21,7 @@ jobs:
     runs-on: ${{ matrix.architecture }}
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         run: |
@@ -55,7 +52,7 @@ jobs:
           mv ../*.deb output/
 
       - name: Upload .deb artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: deb-package-${{ matrix.architecture }}
           path: output/*.deb
@@ -73,7 +70,7 @@ jobs:
       image: fedora:latest
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install build dependencies
         run: |
@@ -104,7 +101,7 @@ jobs:
           rpmbuild --define 'dist %{nil}' -bb packaging/rpm/khushu.spec
 
       - name: Upload .rpm artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rpm-package-${{ matrix.architecture }}
           path: ~/rpmbuild/RPMS/**/*.rpm
@@ -119,10 +116,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Download all package artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
-        env:
-          FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
         with:
           pattern: '*-package-*'
           path: packages/

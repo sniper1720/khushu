@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use adw::ActionRow;
 use adw::prelude::*;
-use gtk::{Box, ListBox, ListBoxRow, Orientation, SelectionMode};
+use gtk::{Box, ListBox, Orientation, SelectionMode};
 use gtk4 as gtk;
 use libadwaita as adw;
 
@@ -22,7 +22,7 @@ pub fn build_sidebar(split_view: &adw::OverlaySplitView) -> ListBox {
         .margin_end(12)
         .build();
 
-    let nav_items = vec![
+    let navigation_items = vec![
         ("home", tr("Home"), "user-home-symbolic"),
         ("calendar", tr("Calendar"), "x-office-calendar-symbolic"),
         ("qibla", tr("Qibla"), "qibla-symbolic"),
@@ -32,20 +32,19 @@ pub fn build_sidebar(split_view: &adw::OverlaySplitView) -> ListBox {
         ("about", tr("About"), "help-about-symbolic"),
     ];
 
-    for (id, title, icon) in nav_items {
-        let row = ActionRow::builder().title(&title).build();
+    for (page_id, title, icon) in navigation_items {
+        let action_row = ActionRow::builder().title(&title).build();
+        action_row.set_widget_name(page_id);
+        action_row.set_activatable(true);
+
         let image = if icon.starts_with('/') {
             gtk::Image::from_resource(icon)
         } else {
             gtk::Image::from_icon_name(icon)
         };
-        row.add_prefix(&image);
+        action_row.add_prefix(&image);
 
-        let list_row = ListBoxRow::new();
-        list_row.set_child(Some(&row));
-        list_row.set_widget_name(id);
-
-        sidebar_list.append(&list_row);
+        sidebar_list.append(&action_row);
     }
 
     sidebar_list.select_row(sidebar_list.row_at_index(0).as_ref());
@@ -62,8 +61,8 @@ pub fn build_sidebar(split_view: &adw::OverlaySplitView) -> ListBox {
     sidebar_list
 }
 
-pub fn page_title(name: &str) -> String {
-    match name {
+pub fn page_title(page_id: &str) -> String {
+    match page_id {
         "home" => tr("Prayer Times"),
         "calendar" => tr("Calendar"),
         "qibla" => tr("Qibla"),
@@ -75,7 +74,7 @@ pub fn page_title(name: &str) -> String {
 }
 
 pub fn navigate_to(
-    name: &str,
+    page_id: &str,
     sidebar_list: &ListBox,
     view_stack: &adw::ViewStack,
     window_title: &adw::WindowTitle,
@@ -83,28 +82,24 @@ pub fn navigate_to(
     split_view: &adw::OverlaySplitView,
     config: &crate::config::AppConfig,
 ) {
-    if name == "quran" {
+    if page_id == "quran" {
         crate::quran::open_last_read_or_list(view_stack, current_language, config.clone());
     } else {
-        view_stack.set_visible_child_name(name);
+        view_stack.set_visible_child_name(page_id);
     }
 
     if split_view.is_collapsed() {
         split_view.set_show_sidebar(false);
     }
 
-    window_title.set_title(&page_title(name));
-    if let Some(row) = sidebar_list.row_at_index(0) {
-        let mut child = Some(row.upcast::<gtk::Widget>());
-        while let Some(widget) = child {
-            if let Some(list_row) = widget.downcast_ref::<ListBoxRow>()
-                && list_row.widget_name() == name
-            {
-                sidebar_list.select_row(Some(list_row));
-                break;
-            }
-            child = widget.next_sibling();
+    window_title.set_title(&page_title(page_id));
+    let mut index = 0;
+    while let Some(sidebar_row) = sidebar_list.row_at_index(index) {
+        if sidebar_row.widget_name() == page_id {
+            sidebar_list.select_row(Some(&sidebar_row));
+            break;
         }
+        index += 1;
     }
 }
 
@@ -121,24 +116,23 @@ pub fn connect_sidebar_navigation(
     let last_valid_row = Rc::new(RefCell::new(sidebar_list.row_at_index(0)));
 
     let split_view_hide = split_view.clone();
-    let last_valid_row_act = last_valid_row.clone();
+    let last_valid_row_for_activation = last_valid_row.clone();
     let current_language_sidebar = current_language.clone();
     let window_sidebar = window.clone();
     let window_title_sidebar = window_title.clone();
 
-    sidebar_list.connect_row_activated(move |list, row| {
-        let name = row.widget_name();
-        if name == "about" {
+    sidebar_list.connect_row_activated(move |list_box, activated_row| {
+        let page_id = activated_row.widget_name();
+        if page_id == "about" {
             crate::show_about_window(&window_sidebar);
-            let prev = last_valid_row_act.borrow().as_ref().cloned();
-            if let Some(prev_row) = prev {
-                list.select_row(Some(&prev_row));
+            if let Some(previous_row) = last_valid_row_for_activation.borrow().as_ref().cloned() {
+                list_box.select_row(Some(&previous_row));
             }
-        } else if !name.is_empty() {
-            *last_valid_row_act.borrow_mut() = Some(row.clone());
+        } else if !page_id.is_empty() {
+            *last_valid_row_for_activation.borrow_mut() = Some(activated_row.clone());
             navigate_to(
-                &name,
-                list,
+                &page_id,
+                list_box,
                 &view_stack_clone,
                 &window_title_sidebar,
                 &current_language_sidebar.borrow(),
@@ -148,12 +142,12 @@ pub fn connect_sidebar_navigation(
         }
     });
 
-    let last_valid_row_sel = last_valid_row.clone();
-    sidebar_list.connect_selected_rows_changed(move |list| {
-        if let Some(row) = list.selected_row()
-            && row.widget_name() != "about"
+    let last_valid_row_for_selection = last_valid_row.clone();
+    sidebar_list.connect_selected_rows_changed(move |list_box| {
+        if let Some(selected_row) = list_box.selected_row()
+            && selected_row.widget_name() != "about"
         {
-            *last_valid_row_sel.borrow_mut() = Some(row);
+            *last_valid_row_for_selection.borrow_mut() = Some(selected_row);
         }
     });
 }

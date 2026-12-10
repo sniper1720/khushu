@@ -45,7 +45,11 @@ struct DailyState {
     cache_date: NaiveDate,
 }
 
-fn compute_daily_state(config: &AppConfig, engine: &PrayerEngine, today: NaiveDate) -> DailyState {
+fn compute_daily_state(
+    config: &AppConfig,
+    prayer_engine: &PrayerEngine,
+    today: NaiveDate,
+) -> DailyState {
     let tomorrow = today.succ_opt().unwrap_or(today);
     let language = config.language();
     let now = crate::time::effective_now(config);
@@ -56,7 +60,7 @@ fn compute_daily_state(config: &AppConfig, engine: &PrayerEngine, today: NaiveDa
             .ok()
             .map(|prayer_result| prayer_result.schedule)
     } else {
-        engine
+        prayer_engine
             .get_prayer_times(today)
             .ok()
             .map(|prayer_result| apply_timezone_override(config, prayer_result.schedule))
@@ -66,7 +70,7 @@ fn compute_daily_state(config: &AppConfig, engine: &PrayerEngine, today: NaiveDa
             .ok()
             .map(|prayer_result| prayer_result.schedule)
     } else {
-        engine
+        prayer_engine
             .get_prayer_times(tomorrow)
             .ok()
             .map(|prayer_result| apply_timezone_override(config, prayer_result.schedule))
@@ -281,6 +285,30 @@ fn adkar_due<'a>(
     }
 }
 
+fn build_prayer_engine(config: &AppConfig) -> PrayerEngine {
+    PrayerEngine::new(
+        config.latitude(),
+        config.longitude(),
+        &config.method(),
+        &config.madhab(),
+        &config.high_latitude_rule(),
+        &config.polar_estimation_method(),
+    )
+}
+
+fn rebuild_prayer_engine_and_schedule(
+    config: &AppConfig,
+    prayer_engine_cache: &Rc<RefCell<Option<PrayerEngine>>>,
+    daily_state: &Rc<RefCell<Option<DailyState>>>,
+) {
+    *prayer_engine_cache.borrow_mut() = Some(build_prayer_engine(config));
+    let today = crate::time::effective_today(config);
+    let prayer_engine = prayer_engine_cache.borrow();
+    if let Some(prayer_engine) = prayer_engine.as_ref() {
+        *daily_state.borrow_mut() = Some(compute_daily_state(config, prayer_engine, today));
+    }
+}
+
 pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 'static) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static HAS_CORE_TIMER: AtomicBool = AtomicBool::new(false);
@@ -317,69 +345,61 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
     let night_dikr_1_sent: Rc<RefCell<Option<NaiveDate>>> = Rc::new(RefCell::new(None));
     let night_dikr_2_sent: Rc<RefCell<Option<NaiveDate>>> = Rc::new(RefCell::new(None));
 
-    let engine_cache: Rc<RefCell<Option<PrayerEngine>>> = Rc::new(RefCell::new(None));
+    let prayer_engine_cache: Rc<RefCell<Option<PrayerEngine>>> = Rc::new(RefCell::new(None));
     let daily_state: Rc<RefCell<Option<DailyState>>> = Rc::new(RefCell::new(None));
 
-    // Config changes that affect the engine (coordinates, method, madhab) call
-    // this immediately, so the schedule is never more than one notification
-    // stale.
-    let rebuild_engine_and_schedule: Rc<dyn Fn()> = Rc::new({
-        let config_for_engine_rebuild = config.clone();
-        let engine_cache = engine_cache.clone();
+    // Config changes that affect the prayer engine (coordinates, method,
+    // madhab, high-latitude rule, polar estimation) call this immediately, so
+    // the schedule is never more than one notification stale.
+    let rebuild_prayer_engine: Rc<dyn Fn()> = Rc::new({
+        let config_for_prayer_engine_rebuild = config.clone();
+        let prayer_engine_cache = prayer_engine_cache.clone();
         let daily_state = daily_state.clone();
         move || {
-            *engine_cache.borrow_mut() = Some(PrayerEngine::new(
-                config_for_engine_rebuild.latitude(),
-                config_for_engine_rebuild.longitude(),
-                &config_for_engine_rebuild.method(),
-                &config_for_engine_rebuild.madhab(),
-                &config_for_engine_rebuild.high_latitude_rule(),
-                &config_for_engine_rebuild.polar_estimation_method(),
-            ));
-            let today = crate::time::effective_today(&config_for_engine_rebuild);
-            let engine = engine_cache.borrow();
-            if let Some(engine) = engine.as_ref() {
-                *daily_state.borrow_mut() = Some(compute_daily_state(
-                    &config_for_engine_rebuild,
-                    engine,
-                    today,
-                ));
-            }
+            rebuild_prayer_engine_and_schedule(
+                &config_for_prayer_engine_rebuild,
+                &prayer_engine_cache,
+                &daily_state,
+            );
         }
     });
 
     // Recompute the daily state when a config change does not invalidate the
-    // engine (language, prayer-times-source, timezone-mode). The engine cache is
-    // already populated; if it is not yet (first tick has not run), rebuild it
-    // first so the schedule stays consistent.
+    // prayer engine (language, prayer-times-source, timezone-mode). The prayer
+    // engine cache is already populated; if it is not yet (first tick has not
+    // run), rebuild it first so the schedule stays consistent.
     let recompute_schedule: Rc<dyn Fn()> = Rc::new({
         let config_for_daily_state_recompute = config.clone();
-        let engine_cache = engine_cache.clone();
+        let prayer_engine_cache = prayer_engine_cache.clone();
         let daily_state = daily_state.clone();
-        let rebuild_engine_and_schedule = rebuild_engine_and_schedule.clone();
+        let rebuild_prayer_engine = rebuild_prayer_engine.clone();
         move || {
             let today = crate::time::effective_today(&config_for_daily_state_recompute);
-            let engine = engine_cache.borrow();
-            if let Some(engine) = engine.as_ref() {
+            let prayer_engine = prayer_engine_cache.borrow();
+            if let Some(prayer_engine) = prayer_engine.as_ref() {
                 *daily_state.borrow_mut() = Some(compute_daily_state(
                     &config_for_daily_state_recompute,
-                    engine,
+                    prayer_engine,
                     today,
                 ));
             } else {
-                drop(engine);
-                rebuild_engine_and_schedule();
+                drop(prayer_engine);
+                rebuild_prayer_engine();
             }
         }
     });
 
     {
-        let rebuild = rebuild_engine_and_schedule.clone();
-        crate::connect_to_properties(&config, crate::ENGINE_INVALIDATING_PROPERTIES, move || {
-            rebuild();
-        });
+        let rebuild = rebuild_prayer_engine.clone();
+        crate::connect_to_properties(
+            &config,
+            crate::PRAYER_ENGINE_INVALIDATING_PROPERTIES,
+            move || {
+                rebuild();
+            },
+        );
         let recompute = recompute_schedule.clone();
-        crate::connect_to_properties(&config, crate::CONFIG_REFRESH_PROPERTIES, move || {
+        crate::connect_to_properties(&config, crate::SCHEDULE_REFRESH_PROPERTIES, move || {
             recompute();
         });
     }
@@ -417,36 +437,30 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
     });
 
     gtk4::glib::timeout_add_seconds_local(1, move || {
-        if engine_cache.borrow().is_none() {
-            *engine_cache.borrow_mut() = Some(PrayerEngine::new(
-                config.latitude(),
-                config.longitude(),
-                &config.method(),
-                &config.madhab(),
-                &config.high_latitude_rule(),
-                &config.polar_estimation_method(),
-            ));
+        if prayer_engine_cache.borrow().is_none() {
+            *prayer_engine_cache.borrow_mut() = Some(build_prayer_engine(&config));
         }
 
-        let engine_guard = engine_cache.borrow();
-        let Some(engine) = engine_guard.as_ref() else {
-            drop(engine_guard);
+        let prayer_engine_guard = prayer_engine_cache.borrow();
+        let Some(prayer_engine) = prayer_engine_guard.as_ref() else {
+            drop(prayer_engine_guard);
             return gtk4::glib::ControlFlow::Continue;
         };
         let today = crate::time::effective_today(&config);
         let language = crate::i18n::supported_language_code(&config.language());
 
-        // Config changes recompute the schedule synchronously in the notify
-        // handlers above. The tick only fills the gaps that are not config
-        // driven: a missing state (startup, or the async mawaqit re-fetch sets
-        // `daily_state` to None) and the date rolling over at midnight.
+        // Config changes rebuild the prayer engine or recompute the schedule
+        // synchronously in the notify handlers above. The tick only fills the
+        // gaps that are not config driven: a missing state (startup, or the
+        // async mawaqit re-fetch sets `daily_state` to None) and the date
+        // rolling over at midnight.
         let mut state_guard = daily_state.borrow_mut();
         let schedule_changed = state_guard
             .as_ref()
             .map(|state| state.cache_date != today)
             .unwrap_or(true);
         if schedule_changed {
-            let fresh = compute_daily_state(&config, engine, today);
+            let fresh = compute_daily_state(&config, prayer_engine, today);
             *state_guard = Some(fresh);
         }
         let hijri_text = state_guard
@@ -464,7 +478,7 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
             .as_ref()
             .and_then(|state| state.tomorrow_schedule.clone());
         drop(state_guard);
-        drop(engine_guard);
+        drop(prayer_engine_guard);
 
         let now = crate::time::effective_now(&config);
 
@@ -789,6 +803,7 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{HighLatitudeChoice, PolarEstimationMethod};
     use adkar::Dikr;
 
     fn make_dikr(arabic: &str, translation: &str) -> Dikr {
@@ -1317,5 +1332,120 @@ mod tests {
 
         assert!(adhan_should_raise(now, scan_time, 0, false));
         assert!(!adhan_should_raise(now, scan_time, 0, true));
+    }
+
+    fn today_fajr_and_isha(
+        daily_state: &Rc<RefCell<Option<DailyState>>>,
+    ) -> (chrono::DateTime<Local>, chrono::DateTime<Local>) {
+        let state = daily_state.borrow();
+        let schedule = state
+            .as_ref()
+            .and_then(|state| state.today_schedule.as_ref())
+            .expect("today schedule");
+        (schedule.fajr, schedule.isha)
+    }
+
+    fn subscribe_prayer_engine_rebuild(
+        config: &AppConfig,
+        prayer_engine_cache: &Rc<RefCell<Option<PrayerEngine>>>,
+        daily_state: &Rc<RefCell<Option<DailyState>>>,
+    ) -> Vec<gtk4::glib::SignalHandlerId> {
+        let rebuild = {
+            let config = config.clone();
+            let prayer_engine_cache = prayer_engine_cache.clone();
+            let daily_state = daily_state.clone();
+            Rc::new(move || {
+                rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state)
+            })
+        };
+        crate::connect_to_properties(
+            config,
+            crate::PRAYER_ENGINE_INVALIDATING_PROPERTIES,
+            move || rebuild(),
+        )
+    }
+
+    #[test]
+    fn high_latitude_rule_rebuild_changes_the_cached_schedule() {
+        let config = AppConfig::default();
+        config.set_latitude(69.6492);
+        config.set_longitude(18.9553);
+        config.set_high_latitude_rule(HighLatitudeChoice::MiddleOfTheNight);
+
+        let prayer_engine_cache: Rc<RefCell<Option<PrayerEngine>>> = Rc::new(RefCell::new(None));
+        let daily_state: Rc<RefCell<Option<DailyState>>> = Rc::new(RefCell::new(None));
+        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
+        let (middle_fajr, middle_isha) = today_fajr_and_isha(&daily_state);
+
+        config.set_high_latitude_rule(HighLatitudeChoice::SeventhOfTheNight);
+        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
+        let (seventh_fajr, seventh_isha) = today_fajr_and_isha(&daily_state);
+
+        assert_ne!(middle_fajr, seventh_fajr);
+        assert_ne!(middle_isha, seventh_isha);
+    }
+
+    #[test]
+    fn polar_estimation_rebuild_changes_the_cached_schedule() {
+        let config = AppConfig::default();
+        config.set_latitude(69.6492);
+        config.set_longitude(18.9553);
+        config.set_polar_estimation_method(PolarEstimationMethod::NearestLatitude);
+
+        let prayer_engine_cache: Rc<RefCell<Option<PrayerEngine>>> = Rc::new(RefCell::new(None));
+        let daily_state: Rc<RefCell<Option<DailyState>>> = Rc::new(RefCell::new(None));
+        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
+        let (nearest_fajr, nearest_isha) = today_fajr_and_isha(&daily_state);
+
+        config.set_polar_estimation_method(PolarEstimationMethod::Reference45);
+        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
+        let (reference_fajr, reference_isha) = today_fajr_and_isha(&daily_state);
+
+        assert_ne!(nearest_fajr, reference_fajr);
+        assert_ne!(nearest_isha, reference_isha);
+    }
+
+    #[test]
+    fn prayer_engine_subscription_rebuilds_on_rule_change() {
+        let config = AppConfig::default();
+        config.set_latitude(69.6492);
+        config.set_longitude(18.9553);
+        config.set_high_latitude_rule(HighLatitudeChoice::MiddleOfTheNight);
+
+        let prayer_engine_cache: Rc<RefCell<Option<PrayerEngine>>> = Rc::new(RefCell::new(None));
+        let daily_state: Rc<RefCell<Option<DailyState>>> = Rc::new(RefCell::new(None));
+        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
+        let (initial_fajr, initial_isha) = today_fajr_and_isha(&daily_state);
+
+        let _handlers =
+            subscribe_prayer_engine_rebuild(&config, &prayer_engine_cache, &daily_state);
+
+        config.set_high_latitude_rule(HighLatitudeChoice::SeventhOfTheNight);
+
+        let (rebuilt_fajr, rebuilt_isha) = today_fajr_and_isha(&daily_state);
+        assert_ne!(initial_fajr, rebuilt_fajr);
+        assert_ne!(initial_isha, rebuilt_isha);
+    }
+
+    #[test]
+    fn prayer_engine_subscription_rebuilds_on_polar_estimation_change() {
+        let config = AppConfig::default();
+        config.set_latitude(69.6492);
+        config.set_longitude(18.9553);
+        config.set_polar_estimation_method(PolarEstimationMethod::NearestLatitude);
+
+        let prayer_engine_cache: Rc<RefCell<Option<PrayerEngine>>> = Rc::new(RefCell::new(None));
+        let daily_state: Rc<RefCell<Option<DailyState>>> = Rc::new(RefCell::new(None));
+        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
+        let (initial_fajr, initial_isha) = today_fajr_and_isha(&daily_state);
+
+        let _handlers =
+            subscribe_prayer_engine_rebuild(&config, &prayer_engine_cache, &daily_state);
+
+        config.set_polar_estimation_method(PolarEstimationMethod::Reference45);
+
+        let (rebuilt_fajr, rebuilt_isha) = today_fajr_and_isha(&daily_state);
+        assert_ne!(initial_fajr, rebuilt_fajr);
+        assert_ne!(initial_isha, rebuilt_isha);
     }
 }

@@ -71,6 +71,8 @@ pub(crate) const CONFIG_REFRESH_PROPERTIES: &[&str] = &[
     "method",
     "madhab",
     "timezone-mode",
+    "high-latitude-rule",
+    "polar-estimation-method",
 ];
 
 /// The subset of `CONFIG_REFRESH_PROPERTIES` that changes the raw prayer-angle
@@ -78,13 +80,26 @@ pub(crate) const CONFIG_REFRESH_PROPERTIES: &[&str] = &[
 /// refresh properties only need the schedule/label layer recomputed.
 ///
 /// `location` is a single token covering the whole location triad, so a
-/// city-label-only change is treated as engine-invalidating too. That is
-/// accepted: a pure label rename wasting one cheap engine rebuild is benign,
-/// and it is the inherent cost of collapsing three per-field properties into
-/// one. If a future feature needs lat-only / long-only / city-only reactivity,
-/// split `location` back into per-field properties and reintroduce flags to
-/// coalesce the burst.
-pub(crate) const ENGINE_INVALIDATING_PROPERTIES: &[&str] = &["location", "method", "madhab"];
+/// city-label-only change is treated as prayer-engine-invalidating too. That is
+/// accepted: a pure label rename wasting one cheap prayer engine rebuild is
+/// benign, and it is the inherent cost of collapsing three per-field properties
+/// into one. If a future feature needs latitude-only, longitude-only, or
+/// city-only reactivity, split `location` back into per-field properties and
+/// reintroduce flags to coalesce the burst.
+pub(crate) const PRAYER_ENGINE_INVALIDATING_PROPERTIES: &[&str] = &[
+    "location",
+    "method",
+    "madhab",
+    "high-latitude-rule",
+    "polar-estimation-method",
+];
+
+/// The subset of `CONFIG_REFRESH_PROPERTIES` that only needs the schedule and
+/// label layer recomputed. It is disjoint from
+/// [`PRAYER_ENGINE_INVALIDATING_PROPERTIES`], so a property change triggers
+/// either a prayer engine rebuild or a schedule recompute, never both.
+pub(crate) const SCHEDULE_REFRESH_PROPERTIES: &[&str] =
+    &["language", "prayer-times-source", "timezone-mode"];
 
 /// Subscribes `callback` to each property name in `properties`.
 ///

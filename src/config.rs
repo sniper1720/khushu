@@ -437,6 +437,14 @@ mod imp {
                         .nick("Location Mode")
                         .read_only()
                         .build(),
+                    glib::ParamSpecString::builder("high-latitude-rule")
+                        .nick("Fajr/Isha Approximation")
+                        .read_only()
+                        .build(),
+                    glib::ParamSpecString::builder("polar-estimation-method")
+                        .nick("Polar Estimation Method")
+                        .read_only()
+                        .build(),
                 ]
             });
             PROPERTIES.as_ref()
@@ -452,6 +460,10 @@ mod imp {
                 "prayer-times-source" => format!("{:?}", obj.prayer_times_source()).to_value(),
                 "timezone-mode" => format!("{:?}", obj.timezone_mode()).to_value(),
                 "location-mode" => format!("{:?}", obj.location_mode()).to_value(),
+                "high-latitude-rule" => format!("{:?}", obj.high_latitude_rule()).to_value(),
+                "polar-estimation-method" => {
+                    format!("{:?}", obj.polar_estimation_method()).to_value()
+                }
                 _ => unimplemented!("property {:?}", pspec.name()),
             }
         }
@@ -873,19 +885,28 @@ impl AppConfig {
         self.imp().data.borrow().high_latitude_rule.clone()
     }
     pub fn set_high_latitude_rule(&self, high_latitude_rule: HighLatitudeChoice) {
+        if self.high_latitude_rule() == high_latitude_rule {
+            return;
+        }
         self.imp().data.borrow_mut().high_latitude_rule = high_latitude_rule;
+        self.notify("high-latitude-rule");
     }
 
     pub fn polar_estimation_method(&self) -> PolarEstimationMethod {
         self.imp().data.borrow().polar_estimation_method.clone()
     }
     pub fn set_polar_estimation_method(&self, polar_estimation_method: PolarEstimationMethod) {
+        if self.polar_estimation_method() == polar_estimation_method {
+            return;
+        }
         self.imp().data.borrow_mut().polar_estimation_method = polar_estimation_method;
+        self.notify("polar-estimation-method");
     }
 
     /// Band index for the stored latitude: 1 at or below 48.6°, 2 up to 66.6°,
     /// 3 above it. The boundaries must match `mawaqit`'s own zone split, or the
-    /// rows enabled here disagree with the rules the engine actually applies.
+    /// rows enabled here disagree with the rules the prayer engine actually
+    /// applies.
     pub fn latitude_zone(&self) -> u8 {
         let latitude_abs = self.latitude().abs();
         if latitude_abs > 66.6 {
@@ -1106,6 +1127,106 @@ mod tests {
 
         assert_eq!(*location_notifies.borrow(), 1);
         assert_eq!(*mode_notifies.borrow(), 1);
+    }
+
+    #[test]
+    fn high_latitude_rule_notifies_once_on_change_and_not_on_same_value() {
+        let config = AppConfig::default();
+        let notification_count = Rc::new(RefCell::new(0u32));
+        config.connect_notify_local(Some("high-latitude-rule"), {
+            let notification_count = notification_count.clone();
+            move |_, _| *notification_count.borrow_mut() += 1
+        });
+
+        config.set_high_latitude_rule(HighLatitudeChoice::MiddleOfTheNight);
+        assert_eq!(*notification_count.borrow(), 1);
+
+        config.set_high_latitude_rule(HighLatitudeChoice::MiddleOfTheNight);
+        assert_eq!(*notification_count.borrow(), 1);
+
+        config.set_high_latitude_rule(HighLatitudeChoice::SeventhOfTheNight);
+        assert_eq!(*notification_count.borrow(), 2);
+    }
+
+    #[test]
+    fn polar_estimation_notifies_once_on_change_and_not_on_same_value() {
+        let config = AppConfig::default();
+        let notification_count = Rc::new(RefCell::new(0u32));
+        config.connect_notify_local(Some("polar-estimation-method"), {
+            let notification_count = notification_count.clone();
+            move |_, _| *notification_count.borrow_mut() += 1
+        });
+
+        config.set_polar_estimation_method(PolarEstimationMethod::Reference45);
+        assert_eq!(*notification_count.borrow(), 1);
+
+        config.set_polar_estimation_method(PolarEstimationMethod::Reference45);
+        assert_eq!(*notification_count.borrow(), 1);
+
+        config.set_polar_estimation_method(PolarEstimationMethod::NearestLatitude);
+        assert_eq!(*notification_count.borrow(), 2);
+    }
+
+    #[test]
+    fn prayer_engine_and_schedule_property_lists_are_consistent() {
+        for property in crate::PRAYER_ENGINE_INVALIDATING_PROPERTIES {
+            assert!(
+                crate::CONFIG_REFRESH_PROPERTIES.contains(property),
+                "prayer-engine-invalidating property {property} must also refresh views"
+            );
+            assert!(
+                !crate::SCHEDULE_REFRESH_PROPERTIES.contains(property),
+                "prayer-engine-invalidating property {property} must not also trigger the schedule-only recompute"
+            );
+        }
+        for property in crate::SCHEDULE_REFRESH_PROPERTIES {
+            assert!(
+                crate::CONFIG_REFRESH_PROPERTIES.contains(property),
+                "schedule-refresh property {property} must also refresh views"
+            );
+        }
+    }
+
+    #[test]
+    fn high_latitude_rule_changes_config_schedule() {
+        let config = AppConfig::default();
+        config.set_latitude(69.6492);
+        config.set_longitude(18.9553);
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+
+        config.set_high_latitude_rule(HighLatitudeChoice::MiddleOfTheNight);
+        let middle = crate::time::schedule_for_config(&config, date)
+            .unwrap()
+            .schedule;
+
+        config.set_high_latitude_rule(HighLatitudeChoice::SeventhOfTheNight);
+        let seventh = crate::time::schedule_for_config(&config, date)
+            .unwrap()
+            .schedule;
+
+        assert_ne!(middle.fajr, seventh.fajr);
+        assert_ne!(middle.isha, seventh.isha);
+    }
+
+    #[test]
+    fn polar_estimation_changes_config_schedule() {
+        let config = AppConfig::default();
+        config.set_latitude(69.6492);
+        config.set_longitude(18.9553);
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+
+        config.set_polar_estimation_method(PolarEstimationMethod::NearestLatitude);
+        let nearest = crate::time::schedule_for_config(&config, date)
+            .unwrap()
+            .schedule;
+
+        config.set_polar_estimation_method(PolarEstimationMethod::Reference45);
+        let reference = crate::time::schedule_for_config(&config, date)
+            .unwrap()
+            .schedule;
+
+        assert_ne!(nearest.fajr, reference.fajr);
+        assert_ne!(nearest.isha, reference.isha);
     }
 
     #[test]

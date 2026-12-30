@@ -7,6 +7,7 @@ mod config;
 mod home_ui;
 mod location;
 mod mawaqit;
+mod mawaqit_decoder;
 mod nav_ui;
 mod notifications;
 mod pages;
@@ -28,13 +29,12 @@ use crate::i18n::tr;
 use crate::platform::{is_flatpak, is_sandboxed};
 use adw::prelude::*;
 use adw::{Application, ApplicationWindow, HeaderBar};
-use config::{AppConfig, LocationMode};
+use config::AppConfig;
 
 use gtk4 as gtk;
 use libadwaita as adw;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use timer_controller::start_prayer_timer;
 
 use gtk::Button;
@@ -290,42 +290,54 @@ async fn main() {
 }
 
 fn build_main_ui(app: &Application, config: AppConfig) {
-    let (loc_tx, loc_rx) = std::sync::mpsc::channel::<(f64, f64, Option<String>)>();
-    static LOCATION_EPOCH: AtomicU64 = AtomicU64::new(0);
+    let (loc_tx, loc_rx) = std::sync::mpsc::channel::<location::LocationUpdate>();
+    let pending_auto_location: Rc<RefCell<Option<gtk::glib::JoinHandle<()>>>> =
+        Rc::new(RefCell::new(None));
 
-    if config.location_mode() == LocationMode::Auto {
-        let epoch = LOCATION_EPOCH.fetch_add(1, Ordering::Relaxed);
+    let request_auto_location: Rc<dyn Fn(&AppConfig)> = {
         let sender = loc_tx.clone();
-        let language = config.language();
-        gtk::glib::spawn_future_local(async move {
-            if LOCATION_EPOCH.load(Ordering::Relaxed) != epoch {
+        let pending_auto_location = pending_auto_location.clone();
+        Rc::new(move |config: &AppConfig| {
+            // Cancel any in-flight request before deciding whether this change needs a new one.
+            if let Some(handle) = pending_auto_location.borrow_mut().take() {
+                handle.abort();
+            }
+            if !crate::location::should_fetch_auto_location(config) {
                 return;
             }
-            if let Ok((latitude, longitude, name)) = location::fetch_auto_location(&language).await
-            {
-                let _ = sender.send((latitude, longitude, Some(name)));
-            }
+            let sender = sender.clone();
+            let language = config.language();
+            let requested_mode = config.location_mode();
+            let requested_source = config.prayer_times_source();
+            let handle = gtk::glib::spawn_future_local(async move {
+                if let Ok((latitude, longitude, city_name)) =
+                    location::fetch_auto_location(&language).await
+                {
+                    let _ = sender.send(location::LocationUpdate {
+                        latitude,
+                        longitude,
+                        city_name: Some(city_name),
+                        requested_mode,
+                        requested_source,
+                    });
+                }
+            });
+            *pending_auto_location.borrow_mut() = Some(handle);
+        })
+    };
+    request_auto_location(&config);
+
+    {
+        let request_auto_location_mode = request_auto_location.clone();
+        connect_notify_blocked(&config, Some("location-mode"), move |config, _| {
+            request_auto_location_mode(config);
         });
     }
 
     {
-        let sender = loc_tx.clone();
-        connect_notify_blocked(&config, Some("location-mode"), move |config, _| {
-            if config.location_mode() == LocationMode::Auto {
-                let epoch = LOCATION_EPOCH.fetch_add(1, Ordering::Relaxed);
-                let language = config.language();
-                let sender_c = sender.clone();
-                gtk::glib::spawn_future_local(async move {
-                    if LOCATION_EPOCH.load(Ordering::Relaxed) != epoch {
-                        return;
-                    }
-                    if let Ok((latitude, longitude, name)) =
-                        location::fetch_auto_location(&language).await
-                    {
-                        let _ = sender_c.send((latitude, longitude, Some(name)));
-                    }
-                });
-            }
+        let request_auto_location_source = request_auto_location.clone();
+        connect_notify_blocked(&config, Some("prayer-times-source"), move |config, _| {
+            request_auto_location_source(config);
         });
     }
 
@@ -408,6 +420,7 @@ fn build_main_ui(app: &Application, config: AppConfig) {
         config: config.clone(),
         loc_tx: loc_tx.clone(),
         loc_rx,
+        pending_auto_location: pending_auto_location.clone(),
         compass_manager: compass_manager.clone(),
         window: window.clone(),
         sidebar_list: sidebar_list.clone(),

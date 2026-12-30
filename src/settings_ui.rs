@@ -85,7 +85,14 @@ pub fn find_toast_overlay(window: &adw::ApplicationWindow) -> Option<adw::ToastO
 }
 
 /// Builds the "Connected Mosque" status subtitle from a cached Mawaqit schedule.
-pub fn mawaqit_status_subtitle(cache: &crate::config::MawaqitCache, language: &str) -> String {
+pub fn mawaqit_status_subtitle(
+    cache: &crate::config::MawaqitCache,
+    language: &str,
+    today: chrono::NaiveDate,
+) -> String {
+    if published_times_for(cache, today).is_none() {
+        return tr("No schedule for today. Refresh now.");
+    }
     let timezone = cache.timezone.clone().unwrap_or_default();
     let timezone_label = if timezone.is_empty() {
         String::new()
@@ -101,6 +108,32 @@ pub fn mawaqit_status_subtitle(cache: &crate::config::MawaqitCache, language: &s
             tr("Last updated"),
             cache.fetched_on
         )
+    }
+}
+
+fn mawaqit_status_title(cache: &crate::config::MawaqitCache) -> String {
+    cache
+        .mosque_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(cache.url.as_str())
+        .to_string()
+}
+
+/// Restores button sensitivity on drop, including when the request is aborted.
+struct RestoreButtonSensitivity(Button);
+
+impl RestoreButtonSensitivity {
+    fn disable_until_dropped(button: &Button) -> Self {
+        button.set_sensitive(false);
+        Self(button.clone())
+    }
+}
+
+impl Drop for RestoreButtonSensitivity {
+    fn drop(&mut self) {
+        self.0.set_sensitive(true);
     }
 }
 
@@ -320,7 +353,8 @@ pub struct SettingsUiParams<'a> {
     pub estimation_notices: Rc<PrayerEstimationNotices>,
     pub window: &'a adw::ApplicationWindow,
     pub current_language: Rc<RefCell<String>>,
-    pub loc_tx: std::sync::mpsc::Sender<(f64, f64, Option<String>)>,
+    pub loc_tx: std::sync::mpsc::Sender<crate::location::LocationUpdate>,
+    pub pending_auto_location: Rc<RefCell<Option<gtk::glib::JoinHandle<()>>>>,
     pub refresh_calendar: Rc<dyn Fn()>,
 }
 
@@ -496,6 +530,9 @@ impl SettingsUiContext {
         self.timezone_mode_row.set_sensitive(!is_mawaqit);
         self.timezone_named_row.set_sensitive(!is_mawaqit);
         self.timezone_offset_row.set_sensitive(!is_mawaqit);
+        for iqamah_row in &self.iqamah_rows {
+            iqamah_row.set_sensitive(!is_mawaqit);
+        }
 
         self.sync_lock.set(false);
     }
@@ -531,6 +568,7 @@ pub fn setup_settings_ui<'a>(
         window,
         current_language,
         loc_tx,
+        pending_auto_location,
         refresh_calendar,
     } = params;
     let selected_language = current_language.borrow().clone();
@@ -538,6 +576,13 @@ pub fn setup_settings_ui<'a>(
     // Guard against handler re-entry while the UI is programmatically synced,
     // so setting a combo selection never mutates config.
     let sync_lock = Rc::new(std::cell::Cell::new(false));
+    // Each asynchronous request keeps its handle so a newer request can cancel it.
+    let pending_city_search: Rc<RefCell<Option<gtk::glib::JoinHandle<()>>>> =
+        Rc::new(RefCell::new(None));
+    let pending_mawaqit_fetch: Rc<RefCell<Option<gtk::glib::JoinHandle<()>>>> =
+        Rc::new(RefCell::new(None));
+    let pending_mawaqit_city: Rc<RefCell<Option<gtk::glib::JoinHandle<()>>>> =
+        Rc::new(RefCell::new(None));
     // Late-bound so the internal handlers can trigger a full location/timezone
     // sync once the context exists.
     let ctx_slot: Rc<RefCell<Option<Rc<RefCell<SettingsUiContext>>>>> = Rc::new(RefCell::new(None));
@@ -908,10 +953,15 @@ pub fn setup_settings_ui<'a>(
     city_button.set_vexpand(false);
     let city_tx = loc_tx.clone();
     let current_language_search = current_language.clone();
+    let pending_city_search_for_request = pending_city_search.clone();
+    let config_for_city_request = config.clone();
 
     let city_row_clone = city_row.clone();
     let status_row_c = status_row_clone.clone();
     let perform_search = Rc::new(move || {
+        if let Some(handle) = pending_city_search_for_request.borrow_mut().take() {
+            handle.abort();
+        }
         let query = city_row_clone.text().to_string();
         if query.trim().is_empty() {
             return;
@@ -921,27 +971,49 @@ pub fn setup_settings_ui<'a>(
 
         city_row_clone.remove_css_class("error");
         city_row_clone.remove_css_class("success");
+        status_row_c.set_visible(false);
 
         let sender = city_tx.clone();
         let city_row_for_update = city_row_clone.clone();
         let status_row_async_c = status_row_c.clone();
+        let requested_mode = config_for_city_request.location_mode();
+        let requested_source = config_for_city_request.prayer_times_source();
+        let config_for_completion = config_for_city_request.clone();
+        let current_language_for_completion = current_language_search.clone();
 
-        gtk::glib::spawn_future_local(async move {
-            match location::search_city(&query, &language).await {
+        let handle = gtk::glib::spawn_future_local(async move {
+            let search_result = location::search_city(&query, &language).await;
+            if let Err(err) = &search_result {
+                log::error!("City search failed: {}", err);
+            }
+            // Recheck the active choice after the await so a mode, source, or language change cannot leave a stale row.
+            let matches_active_choice = config_for_completion.location_mode() == requested_mode
+                && config_for_completion.prayer_times_source() == requested_source
+                && *current_language_for_completion.borrow() == language;
+            if !matches_active_choice {
+                return;
+            }
+            match search_result {
                 Ok((latitude, longitude, name, _timezone)) => {
-                    let _ = sender.send((latitude, longitude, Some(name.clone())));
+                    let _ = sender.send(location::LocationUpdate {
+                        latitude,
+                        longitude,
+                        city_name: Some(name.clone()),
+                        requested_mode,
+                        requested_source,
+                    });
                     city_row_for_update.set_text(&location::short_city_with_country(&name));
                     city_row_for_update.add_css_class("success");
                     status_row_async_c.set_visible(false);
                 }
                 Err(err) => {
-                    log::error!("City search failed: {}", err);
                     city_row_for_update.add_css_class("error");
-                    status_row_async_c.set_subtitle(&tr("City not found. Please try again."));
+                    status_row_async_c.set_subtitle(&tr(&err));
                     status_row_async_c.set_visible(true);
                 }
             }
         });
+        *pending_city_search_for_request.borrow_mut() = Some(handle);
     });
 
     let search_fn = perform_search.clone();
@@ -973,10 +1045,16 @@ pub fn setup_settings_ui<'a>(
     let auto_row_clone = auto_row.clone();
     let status_row_auto = status_row_clone2;
     let current_language_auto = current_language.clone();
+    let pending_auto_location_for_request = pending_auto_location.clone();
+    let config_for_auto_request = config.clone();
 
     let auto_button_click = auto_button.clone();
     auto_button.connect_clicked(move |_| {
-        auto_button_click.set_sensitive(false);
+        if let Some(handle) = pending_auto_location_for_request.borrow_mut().take() {
+            handle.abort();
+        }
+        let button_sensitivity =
+            RestoreButtonSensitivity::disable_until_dropped(&auto_button_click);
         auto_row_clone.remove_css_class("error");
         auto_row_clone.remove_css_class("success");
         status_row_auto.set_visible(false);
@@ -984,14 +1062,31 @@ pub fn setup_settings_ui<'a>(
         let sender = auto_tx.clone();
         let auto_row_for_update = auto_row_clone.clone();
         let status_for_update = status_row_auto.clone();
-        let button_for_auto = auto_button_click.clone();
 
         let language = current_language_auto.borrow().clone();
+        let requested_mode = config_for_auto_request.location_mode();
+        let requested_source = config_for_auto_request.prayer_times_source();
+        let config_for_completion = config_for_auto_request.clone();
+        let current_language_for_completion = current_language_auto.clone();
 
-        gtk::glib::spawn_future_local(async move {
-            match location::fetch_auto_location(&language).await {
+        let handle = gtk::glib::spawn_future_local(async move {
+            let _button_sensitivity = button_sensitivity;
+            let auto_result = location::fetch_auto_location(&language).await;
+            let matches_active_choice = config_for_completion.location_mode() == requested_mode
+                && config_for_completion.prayer_times_source() == requested_source
+                && *current_language_for_completion.borrow() == language;
+            if !matches_active_choice {
+                return;
+            }
+            match auto_result {
                 Ok((latitude, longitude, name)) => {
-                    let _ = sender.send((latitude, longitude, Some(name.clone())));
+                    let _ = sender.send(location::LocationUpdate {
+                        latitude,
+                        longitude,
+                        city_name: Some(name.clone()),
+                        requested_mode,
+                        requested_source,
+                    });
                     auto_row_for_update.set_subtitle(&location::short_city_with_country(&name));
                     auto_row_for_update.add_css_class("success");
                 }
@@ -1002,8 +1097,8 @@ pub fn setup_settings_ui<'a>(
                     status_for_update.set_visible(true);
                 }
             }
-            button_for_auto.set_sensitive(true);
         });
+        *pending_auto_location_for_request.borrow_mut() = Some(handle);
     });
 
     auto_row.add_suffix(&auto_button);
@@ -1047,11 +1142,12 @@ pub fn setup_settings_ui<'a>(
         .visible(config.prayer_times_source() == PrayerTimesSource::Mawaqit)
         .build();
     if let Some(cache) = config.mawaqit_cache().as_ref() {
-        let title = cache
-            .mosque_name
-            .clone()
-            .unwrap_or_else(|| cache.url.clone());
-        mawaqit_status_row.set_subtitle(&mawaqit_status_subtitle(cache, &selected_language));
+        let title = mawaqit_status_title(cache);
+        mawaqit_status_row.set_subtitle(&mawaqit_status_subtitle(
+            cache,
+            &selected_language,
+            crate::time::effective_today(&config),
+        ));
         mawaqit_status_row.set_title(&title);
     } else {
         mawaqit_status_row.set_subtitle(&tr("Not configured"));
@@ -1123,17 +1219,28 @@ pub fn setup_settings_ui<'a>(
     let current_language_for_fetch = current_language.clone();
     let refresh_calendar_for_fetch = refresh_calendar.clone();
     let window_for_fetch = window.clone();
+    let pending_mawaqit_fetch_for_request = pending_mawaqit_fetch.clone();
+    let pending_mawaqit_city_for_request = pending_mawaqit_city.clone();
     let do_fetch: Rc<dyn Fn()> = Rc::new(move || {
+        // A new attempt owns the status row even if its URL is empty or the old fetch is still in flight.
+        if let Some(handle) = pending_mawaqit_fetch_for_request.borrow_mut().take() {
+            handle.abort();
+        }
+        if let Some(handle) = pending_mawaqit_city_for_request.borrow_mut().take() {
+            handle.abort();
+        }
         let url_text = url_row_for_fetch.text().to_string();
         if url_text.trim().is_empty() {
             status_for_fetch.set_subtitle(&tr("Invalid Mawaqit URL"));
             status_for_fetch.add_css_class("error");
             return;
         }
-        let language = current_language_for_fetch.borrow().clone();
         status_for_fetch.remove_css_class("error");
         status_for_fetch.set_subtitle(&tr("Fetching..."));
+        let manual_fetch_guard = crate::mawaqit::ManualFetchGuard::begin();
         let config_for_mawaqit_save = config_for_fetch.clone();
+        let requested_mode = config_for_mawaqit_save.location_mode();
+        let requested_source = config_for_mawaqit_save.prayer_times_source();
         let list_box = list_box_for_fetch.clone();
         let notices_save = notices_for_fetch.clone();
         let status = status_for_fetch.clone();
@@ -1141,26 +1248,53 @@ pub fn setup_settings_ui<'a>(
         let refresh_calendar_fetch = refresh_calendar_for_fetch.clone();
         let window_bg = window_for_fetch.clone();
         let trigger_sync_fetch = trigger_sync_for_fetch.clone();
-        gtk::glib::spawn_future_local(async move {
-            match crate::mawaqit::fetch_mawaqit_cache(&url_text).await {
+        let url_row_for_fetch_result = url_row_for_fetch.clone();
+        let pending_mawaqit_city_for_resolve = pending_mawaqit_city_for_request.clone();
+        let language_for_fetch = current_language_for_fetch.clone();
+        let handle = gtk::glib::spawn_future_local(async move {
+            let _manual_fetch_guard = manual_fetch_guard;
+            let fetch_result = crate::mawaqit::fetch_mawaqit_cache(&url_text).await;
+            let language = language_for_fetch.borrow().clone();
+            if url_row_for_fetch_result.text() != url_text {
+                if let Some(cache) = config_for_mawaqit_save.mawaqit_cache().as_ref() {
+                    let title = mawaqit_status_title(cache);
+                    status.set_title(&title);
+                    status.set_subtitle(&mawaqit_status_subtitle(
+                        cache,
+                        &language,
+                        crate::time::effective_today(&config_for_mawaqit_save),
+                    ));
+                } else {
+                    status.set_title(&tr("Connected Mosque"));
+                    status.set_subtitle(&tr("Not configured"));
+                }
+                status.remove_css_class("error");
+                return;
+            }
+            match fetch_result {
                 Ok(cache) => {
+                    config_for_mawaqit_save.set_mawaqit_url(Some(cache.url.clone()));
+                    config_for_mawaqit_save.set_mawaqit_cache(Some(cache.clone()));
+                    let request_is_current = config_for_mawaqit_save.prayer_times_source()
+                        == requested_source
+                        && config_for_mawaqit_save.location_mode() == requested_mode;
                     let mut fetched_coordinates: Option<(f64, f64)> = None;
+                    if request_is_current
+                        && let (Some(latitude), Some(longitude)) = (cache.latitude, cache.longitude)
                     {
-                        config_for_mawaqit_save.set_mawaqit_url(Some(cache.url.clone()));
-                        config_for_mawaqit_save.set_mawaqit_cache(Some(cache.clone()));
-                        if let (Some(latitude), Some(longitude)) = (cache.latitude, cache.longitude)
-                        {
-                            config_for_mawaqit_save.set_latitude(latitude);
-                            config_for_mawaqit_save.set_longitude(longitude);
-                            fetched_coordinates = Some((latitude, longitude));
-                        }
-                        config_for_mawaqit_save.save();
+                        config_for_mawaqit_save.set_latitude(latitude);
+                        config_for_mawaqit_save.set_longitude(longitude);
+                        fetched_coordinates = Some((latitude, longitude));
                     }
-                    if let Some((latitude, longitude)) = fetched_coordinates {
+                    config_for_mawaqit_save.save();
+                    if let (Some(latitude), Some(longitude)) = (cache.latitude, cache.longitude) {
                         let config_for_mawaqit_resolve = config_for_mawaqit_save.clone();
                         let inner_sender = sender.clone();
                         let language_for_city = language.clone();
-                        gtk::glib::spawn_future_local(async move {
+                        let resolved_url = cache.url.clone();
+                        let resolve_mode = requested_mode.clone();
+                        let resolve_source = requested_source.clone();
+                        let resolve_handle = gtk::glib::spawn_future_local(async move {
                             if let Some(name) = crate::location::resolve_mawaqit_city(
                                 latitude,
                                 longitude,
@@ -1168,6 +1302,11 @@ pub fn setup_settings_ui<'a>(
                             )
                             .await
                             {
+                                if config_for_mawaqit_resolve.mawaqit_url().as_deref()
+                                    != Some(resolved_url.as_str())
+                                {
+                                    return;
+                                }
                                 if let Some(mut stored_cache) =
                                     config_for_mawaqit_resolve.mawaqit_cache()
                                 {
@@ -1176,19 +1315,33 @@ pub fn setup_settings_ui<'a>(
                                         .set_mawaqit_cache(Some(stored_cache));
                                     config_for_mawaqit_resolve.save();
                                 }
-                                let _ = inner_sender.send((latitude, longitude, None));
+                                let _ = inner_sender.send(location::LocationUpdate {
+                                    latitude,
+                                    longitude,
+                                    city_name: None,
+                                    requested_mode: resolve_mode,
+                                    requested_source: resolve_source,
+                                });
                             }
                         });
+                        *pending_mawaqit_city_for_resolve.borrow_mut() = Some(resolve_handle);
                     }
                     if let Some((latitude, longitude)) = fetched_coordinates {
-                        let _ = sender.send((latitude, longitude, None));
+                        let _ = sender.send(location::LocationUpdate {
+                            latitude,
+                            longitude,
+                            city_name: None,
+                            requested_mode,
+                            requested_source,
+                        });
                     }
-                    let title = cache
-                        .mosque_name
-                        .clone()
-                        .unwrap_or_else(|| cache.url.clone());
+                    let title = mawaqit_status_title(&cache);
                     status.set_title(&title);
-                    status.set_subtitle(&mawaqit_status_subtitle(&cache, &language));
+                    status.set_subtitle(&mawaqit_status_subtitle(
+                        &cache,
+                        &language,
+                        crate::time::effective_today(&config_for_mawaqit_save),
+                    ));
                     status.remove_css_class("error");
                     if let Some(prayer_result) =
                         refresh_prayers(&config_for_mawaqit_save, &list_box, &notices_save)
@@ -1208,6 +1361,7 @@ pub fn setup_settings_ui<'a>(
                 }
             }
         });
+        *pending_mawaqit_fetch_for_request.borrow_mut() = Some(handle);
     });
 
     let do_fetch_btn = do_fetch.clone();
@@ -2335,12 +2489,29 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
         "Refresh mosque prayer times once per day while the app is open.",
     ));
 
-    ctx.mawaqit_status_row.set_title(&tr("Connected Mosque"));
-    if let Some(cache) = app_config.mawaqit_cache().as_ref() {
+    if crate::mawaqit::manual_fetch_in_flight() {
+        if let Some(cache) = app_config.mawaqit_cache().as_ref() {
+            ctx.mawaqit_status_row
+                .set_title(&mawaqit_status_title(cache));
+        } else {
+            ctx.mawaqit_status_row.set_title(&tr("Connected Mosque"));
+        }
+        ctx.mawaqit_status_row.remove_css_class("error");
+        ctx.mawaqit_status_row.set_subtitle(&tr("Fetching..."));
+    } else if let Some(cache) = app_config.mawaqit_cache().as_ref() {
+        let title = mawaqit_status_title(cache);
+        ctx.mawaqit_status_row.set_title(&title);
         ctx.mawaqit_status_row
-            .set_subtitle(&mawaqit_status_subtitle(cache, language));
+            .set_subtitle(&mawaqit_status_subtitle(
+                cache,
+                language,
+                crate::time::effective_today(app_config),
+            ));
+        ctx.mawaqit_status_row.remove_css_class("error");
     } else {
+        ctx.mawaqit_status_row.set_title(&tr("Connected Mosque"));
         ctx.mawaqit_status_row.set_subtitle(&tr("Not configured"));
+        ctx.mawaqit_status_row.remove_css_class("error");
     }
     ctx.refresh_button.set_label(&tr("Refresh now"));
 
@@ -2533,6 +2704,20 @@ fn adhan_preset_label(file_name: &str) -> String {
     }
 }
 
+fn published_times_for(
+    cache: &crate::config::MawaqitCache,
+    today: chrono::NaiveDate,
+) -> Option<[String; 6]> {
+    if cache.year != today.year() {
+        return None;
+    }
+    cache
+        .months
+        .get(today.month0() as usize)?
+        .get(&today.day())
+        .cloned()
+}
+
 pub fn refresh_prayers(
     config: &AppConfig,
     list_box: &ListBox,
@@ -2543,22 +2728,18 @@ pub fn refresh_prayers(
     }
 
     let today = crate::time::effective_today(config);
-    if let Ok(prayer_result) = crate::time::schedule_for_config(config, today) {
+    if let Ok(prayer_result) = crate::time::schedule_for_display(config, today) {
         notices
             .latitude_substitution_banner
             .set_revealed(prayer_result.latitude_substitution_active);
-        // For Connected Mosque the times are the mosque's published
-        // wall-clock strings; show them as-is (12/24h preference only) so the
-        // label matches the mosque regardless of the system timezone.
+        // Connected Mosque publishes wall-clock strings; format them through the
+        // locale-aware Time Format path without timezone conversion so the
+        // displayed time matches the mosque.
         let published_times =
             if config.prayer_times_source() == crate::config::PrayerTimesSource::Mawaqit {
-                config.mawaqit_cache().and_then(|cache| {
-                    cache
-                        .months
-                        .get(today.month0() as usize)?
-                        .get(&today.day())
-                        .cloned()
-                })
+                config
+                    .mawaqit_cache()
+                    .and_then(|cache| published_times_for(&cache, today))
             } else {
                 None
             };
@@ -2594,15 +2775,18 @@ pub fn refresh_prayers(
 
         for (name, time, published_idx, status) in prayers {
             let subtitle = match &published_times {
-                Some(times) => {
-                    location::format_published_time(&times[published_idx], config.time_format())
-                }
+                Some(times) => location::format_published_time(
+                    &times[published_idx],
+                    &config.language(),
+                    config.time_format(),
+                ),
                 None => {
                     location::localized_time_only(time, &config.language(), config.time_format())
                 }
             };
+            let display_name = crate::time::prayer_display_name(name, today);
             let row = adw::ActionRow::builder()
-                .title(tr(name))
+                .title(tr(&display_name))
                 .subtitle(&subtitle)
                 .name(name)
                 .build();
@@ -2628,6 +2812,7 @@ pub fn refresh_prayers(
             tr("Alternative");
             tr("Fajr");
             tr("Dhuhr");
+            tr("Jumua");
             tr("Asr");
             tr("Maghrib");
             tr("Isha");
@@ -2636,6 +2821,14 @@ pub fn refresh_prayers(
         Some(prayer_result)
     } else {
         notices.latitude_substitution_banner.set_revealed(false);
+        if config.prayer_times_source() == crate::config::PrayerTimesSource::Mawaqit {
+            let placeholder = adw::ActionRow::builder()
+                .title(tr("Prayer times unavailable"))
+                .subtitle(tr("Refresh the mosque schedule in Settings."))
+                .build();
+            placeholder.set_activatable(false);
+            list_box.append(&placeholder);
+        }
         None
     }
 }
@@ -2674,12 +2867,15 @@ pub(crate) fn update_local_relative_estimation_toast(
 #[cfg(test)]
 mod tests {
     use super::high_latitude_row_state;
+    use super::mawaqit_status_subtitle;
+    use super::published_times_for;
     use super::status_label;
     use crate::config::{AppConfig, CalculationMethod};
+    use crate::i18n::tr;
     use mawaqit::PrayerTimeStatus;
 
     #[test]
-    fn status_label_maps_estimated_and_alternative_to_words() {
+    fn status_label_maps_only_estimated_and_alternative() {
         assert_eq!(
             status_label(Some(PrayerTimeStatus::Estimated)),
             Some("Estimated")
@@ -2766,5 +2962,50 @@ mod tests {
             state_for(CalculationMethod::MWL, 70.0),
             "latitude_zone compares the absolute value"
         );
+    }
+
+    #[test]
+    fn published_times_require_the_cache_year_to_match() {
+        let mut months: Vec<std::collections::BTreeMap<u32, [String; 6]>> =
+            vec![std::collections::BTreeMap::new(); 12];
+        months[0].insert(
+            2,
+            [
+                "06:00".to_string(),
+                "07:30".to_string(),
+                "12:30".to_string(),
+                "15:00".to_string(),
+                "17:00".to_string(),
+                "18:30".to_string(),
+            ],
+        );
+        let cache = crate::config::MawaqitCache {
+            url: "https://mawaqit.net/en/mosque".to_string(),
+            mosque_name: Some("Mosque".to_string()),
+            timezone: Some("Europe/Paris".to_string()),
+            latitude: Some(48.8566),
+            longitude: Some(2.3522),
+            country_code: None,
+            resolved_city: None,
+            year: 2026,
+            months,
+            iqamah_months: Vec::new(),
+            jumuah_times: Vec::new(),
+            fetched_on: "2026-01-02".to_string(),
+        };
+        let cached_day = chrono::NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+        let next_year = chrono::NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+        assert_eq!(
+            published_times_for(&cache, cached_day).expect("cached times")[0],
+            "06:00".to_string()
+        );
+        assert_eq!(published_times_for(&cache, next_year), None);
+        assert_eq!(
+            mawaqit_status_subtitle(&cache, "en", next_year),
+            tr("No schedule for today. Refresh now.")
+        );
+        let covered = mawaqit_status_subtitle(&cache, "en", cached_day);
+        assert!(covered.contains(&cache.fetched_on));
+        assert!(covered.contains(&tr("Last updated")));
     }
 }

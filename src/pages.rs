@@ -11,6 +11,7 @@ use crate::calendar;
 use crate::config::AppConfig;
 use crate::home_ui::refresh_home_ui;
 use crate::i18n::tr;
+use crate::location::LocationRefresh;
 use crate::nav_ui;
 use crate::qibla_ui;
 use crate::settings_ui;
@@ -20,8 +21,10 @@ pub struct PagesParams {
     pub split_view: adw::OverlaySplitView,
     pub current_language: Rc<RefCell<String>>,
     pub config: AppConfig,
-    pub loc_tx: std::sync::mpsc::Sender<(f64, f64, Option<String>)>,
-    pub loc_rx: std::sync::mpsc::Receiver<(f64, f64, Option<String>)>,
+    pub loc_tx: std::sync::mpsc::Sender<crate::location::LocationUpdate>,
+    pub loc_rx: std::sync::mpsc::Receiver<crate::location::LocationUpdate>,
+    /// Shared with Settings so startup and mode requests cancel each other instead of racing.
+    pub pending_auto_location: Rc<RefCell<Option<gtk::glib::JoinHandle<()>>>>,
     pub compass_manager: Rc<crate::qibla::CompassManager>,
     pub window: adw::ApplicationWindow,
     pub sidebar_list: gtk::ListBox,
@@ -49,7 +52,6 @@ fn handle_lang_change(
     window_title: &adw::WindowTitle,
     window_app: &adw::ApplicationWindow,
     refresh_home: &Rc<dyn Fn()>,
-    loc_tx: &std::sync::mpsc::Sender<(f64, f64, Option<String>)>,
     list_box: &Rc<gtk::ListBox>,
     estimation_notices: &Rc<settings_ui::PrayerEstimationNotices>,
     settings_ctx: &Rc<RefCell<crate::settings_ui::SettingsUiContext>>,
@@ -141,41 +143,129 @@ fn handle_lang_change(
     qibla_page.rebuild_cardinals();
     crate::quran::refresh_quran_ui(view_stack, &detected_language, config.clone());
 
-    let ctx_for_geo = settings_ctx.clone();
+    let location_refresh = crate::location::language_change_location_refresh(config);
     let config_for_geo = config.clone();
-    let loc_tx_for_geo = loc_tx.clone();
+    let settings_ctx_for_geo = settings_ctx.clone();
+    let current_language_for_geo = current_language.clone();
+    let selected_language_for_geo = selected_language.clone();
     let refresh_home_for_geo = refresh_home.clone();
     let list_box_for_geo = list_box.clone();
     let notices_for_geo = estimation_notices.clone();
-    let needs_geocode = config.prayer_times_source() != crate::config::PrayerTimesSource::Mawaqit;
-    if needs_geocode {
-        let (latitude, longitude) = (config.latitude(), config.longitude());
-        let language_geo = detected_language.clone();
-        gtk::glib::spawn_future_local(async move {
-            if let Ok(name) =
-                crate::location::resolve_city_name(latitude, longitude, &language_geo).await
-            {
-                let _ = loc_tx_for_geo.send((latitude, longitude, Some(name.clone())));
-                gtk::glib::idle_add_local(move || {
-                    config_for_geo.set_city_name(Some(name.clone()));
-                    refresh_home_for_geo();
-                    crate::settings_ui::refresh_prayers(
-                        &config_for_geo,
-                        &list_box_for_geo,
-                        &notices_for_geo,
-                    );
-                    {
-                        let ctx = ctx_for_geo.borrow();
-                        if let Some(cache) = config_for_geo.mawaqit_cache().as_ref() {
-                            ctx.mawaqit_status_row.set_subtitle(
-                                &crate::settings_ui::mawaqit_status_subtitle(cache, &language_geo),
-                            );
-                        }
+    let language_geo = detected_language.clone();
+
+    match location_refresh {
+        LocationRefresh::None => {}
+        LocationRefresh::ReverseGeocode => {
+            let (latitude, longitude) = (config.latitude(), config.longitude());
+            gtk::glib::spawn_future_local(async move {
+                if let Ok(resolved_city) =
+                    crate::location::resolve_city_name(latitude, longitude, &language_geo).await
+                {
+                    if *current_language_for_geo.borrow() != selected_language_for_geo {
+                        return;
                     }
-                    gtk::glib::ControlFlow::Break
-                });
-            }
-        });
+                    if crate::location::language_change_location_refresh(&config_for_geo)
+                        != location_refresh
+                    {
+                        return;
+                    }
+                    gtk::glib::idle_add_local(move || {
+                        if *current_language_for_geo.borrow() != selected_language_for_geo
+                            || crate::location::language_change_location_refresh(&config_for_geo)
+                                != location_refresh
+                        {
+                            return gtk::glib::ControlFlow::Break;
+                        }
+                        config_for_geo.set_city_name(Some(resolved_city.clone()));
+                        config_for_geo.save();
+                        {
+                            let ctx = settings_ctx_for_geo.borrow();
+                            ctx.auto_row.set_subtitle(&resolved_city);
+                            if let Some(cache) = config_for_geo.mawaqit_cache().as_ref() {
+                                ctx.mawaqit_status_row.set_subtitle(
+                                    &crate::settings_ui::mawaqit_status_subtitle(
+                                        cache,
+                                        &language_geo,
+                                        crate::time::effective_today(&config_for_geo),
+                                    ),
+                                );
+                            }
+                        }
+                        refresh_home_for_geo();
+                        crate::settings_ui::refresh_prayers(
+                            &config_for_geo,
+                            &list_box_for_geo,
+                            &notices_for_geo,
+                        );
+                        gtk::glib::ControlFlow::Break
+                    });
+                }
+            });
+        }
+        LocationRefresh::SearchCityName => {
+            let Some(stored_city_name) = config.city_name() else {
+                return;
+            };
+            gtk::glib::spawn_future_local(async move {
+                if let Ok((latitude, longitude, city_name, _timezone)) =
+                    crate::location::search_city(&stored_city_name, &language_geo).await
+                {
+                    if *current_language_for_geo.borrow() != selected_language_for_geo {
+                        return;
+                    }
+                    if crate::location::language_change_location_refresh(&config_for_geo)
+                        != location_refresh
+                    {
+                        return;
+                    }
+                    if !crate::location::city_search_matches_stored_location(
+                        latitude,
+                        longitude,
+                        config_for_geo.latitude(),
+                        config_for_geo.longitude(),
+                    ) {
+                        return;
+                    }
+                    let short_name = crate::location::short_city_with_country(&city_name);
+                    gtk::glib::idle_add_local(move || {
+                        if *current_language_for_geo.borrow() != selected_language_for_geo
+                            || crate::location::language_change_location_refresh(&config_for_geo)
+                                != location_refresh
+                            || !crate::location::city_search_matches_stored_location(
+                                latitude,
+                                longitude,
+                                config_for_geo.latitude(),
+                                config_for_geo.longitude(),
+                            )
+                        {
+                            return gtk::glib::ControlFlow::Break;
+                        }
+                        config_for_geo.set_city_name(Some(short_name.clone()));
+                        config_for_geo.save();
+                        {
+                            let ctx = settings_ctx_for_geo.borrow();
+                            ctx.city_row.set_text(&short_name);
+                            if let Some(cache) = config_for_geo.mawaqit_cache().as_ref() {
+                                ctx.mawaqit_status_row.set_subtitle(
+                                    &crate::settings_ui::mawaqit_status_subtitle(
+                                        cache,
+                                        &language_geo,
+                                        crate::time::effective_today(&config_for_geo),
+                                    ),
+                                );
+                            }
+                        }
+                        refresh_home_for_geo();
+                        crate::settings_ui::refresh_prayers(
+                            &config_for_geo,
+                            &list_box_for_geo,
+                            &notices_for_geo,
+                        );
+                        gtk::glib::ControlFlow::Break
+                    });
+                }
+            });
+        }
     }
 }
 
@@ -187,6 +277,7 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
         config,
         loc_tx,
         loc_rx,
+        pending_auto_location,
         compass_manager,
         window,
         sidebar_list,
@@ -285,11 +376,18 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
     let current_language_loc = current_language.clone();
 
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
-        while let Ok((latitude, longitude, city)) = loc_rx.try_recv() {
-            config_for_location.set_latitude(latitude);
-            config_for_location.set_longitude(longitude);
-            if let Some(name) = city {
-                config_for_location.set_city_name(Some(name));
+        while let Ok(update) = loc_rx.try_recv() {
+            // Drop results requested under a different mode or source; applying them
+            // would overwrite coordinates for a location the user has since replaced.
+            if config_for_location.location_mode() != update.requested_mode
+                || config_for_location.prayer_times_source() != update.requested_source
+            {
+                continue;
+            }
+            config_for_location.set_latitude(update.latitude);
+            config_for_location.set_longitude(update.longitude);
+            if let Some(city_name) = update.city_name {
+                config_for_location.set_city_name(Some(city_name));
             }
             config_for_location.save();
 
@@ -413,6 +511,7 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
             window: &window,
             current_language: current_language.clone(),
             loc_tx: loc_tx.clone(),
+            pending_auto_location: pending_auto_location.clone(),
             refresh_calendar: refresh_calendar.clone(),
         });
 
@@ -427,7 +526,6 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
     let ref_title = window_title.clone();
     let ref_window = window.clone();
     let ref_home = refresh_home.clone();
-    let ref_tx = loc_tx.clone();
     let ref_list = list_box_rc.clone();
     let notices_for_calendar = estimation_notices.clone();
     let ref_ctx = settings_ctx.clone();
@@ -451,7 +549,6 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
             &ref_title,
             &ref_window,
             &ref_home,
-            &ref_tx,
             &ref_list,
             &notices_for_calendar,
             &ref_ctx,
@@ -496,7 +593,7 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
     let notices_for_map = estimation_notices.clone();
     window.connect_map(move |win| {
         let today = crate::time::effective_today(&config_for_map);
-        if let Ok(prayer_result) = crate::time::schedule_for_config(&config_for_map, today) {
+        if let Ok(prayer_result) = crate::time::schedule_for_display(&config_for_map, today) {
             notices_for_map
                 .latitude_substitution_banner
                 .set_revealed(prayer_result.latitude_substitution_active);

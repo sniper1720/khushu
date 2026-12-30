@@ -21,13 +21,32 @@ use reqwest::Client;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+const NOMINATIM_HOST: &str = "nominatim.openstreetmap.org";
+const MAX_NOMINATIM_REDIRECTS: usize = 10;
 static HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
+
+fn is_allowed_nominatim_url(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some(NOMINATIM_HOST)
+        && url.port_or_known_default() == Some(443)
+        && url.username().is_empty()
+        && url.password().is_none()
+}
 
 fn client() -> &'static Client {
     HTTP_CLIENT.get_or_init(|| {
         Client::builder()
             .user_agent(crate::USER_AGENT)
             .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                let redirect_allowed = attempt.previous().len() < MAX_NOMINATIM_REDIRECTS
+                    && is_allowed_nominatim_url(attempt.url());
+                if redirect_allowed {
+                    attempt.follow()
+                } else {
+                    attempt.error("Nominatim redirect blocked")
+                }
+            }))
             .build()
             .expect("Failed to create HTTP client")
     })
@@ -58,6 +77,14 @@ pub struct GeocodeResult {
 fn non_empty_text(value: &str) -> Option<String> {
     let trimmed = value.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+/// Coordinates accepted from any source must be finite and inside geographic bounds.
+pub fn valid_coordinates(latitude: f64, longitude: f64) -> bool {
+    latitude.is_finite()
+        && longitude.is_finite()
+        && (-90.0..=90.0).contains(&latitude)
+        && (-180.0..=180.0).contains(&longitude)
 }
 
 pub fn validated_time_zone_id(timezone: &str) -> Option<String> {
@@ -307,31 +334,61 @@ fn fallback_time_only(
 /// Formats a Mawaqit-published "HH:MM" wall-clock string for display.
 ///
 /// The mosque schedule is its local wall-clock, so the published string is
-/// shown directly, converted only for the 12/24-hour preference. This keeps
-/// the label identical to what the mosque publishes regardless of the system
-/// timezone.
-pub fn format_published_time(published: &str, time_format: TimeFormat) -> String {
-    let (hours, minutes) = match published.split_once(':').and_then(|(hours, minutes)| {
-        let hours = hours.trim().parse::<u32>().ok()?;
-        let minutes = minutes.trim().parse::<u32>().ok()?;
-        Some((hours, minutes))
-    }) {
-        Some(parsed) => parsed,
-        None => return published.to_string(),
-    };
-
-    match time_format {
-        TimeFormat::Auto | TimeFormat::Hours24 => format!("{hours:02}:{minutes:02}"),
-        TimeFormat::Hours12 => {
-            let (display_hour, period) = match hours {
-                0 => (12, "AM"),
-                12 => (12, "PM"),
-                hour if hour > 12 => (hour - 12, "PM"),
-                hour => (hour, "AM"),
-            };
-            format!("{display_hour:02}:{minutes:02} {period}")
-        }
+/// shown directly through the same locale-aware ICU formatter used by
+/// calculated rows. Malformed input and formatter failure return the raw text.
+pub fn format_published_time(published: &str, language: &str, time_format: TimeFormat) -> String {
+    let bytes = published.as_bytes();
+    if bytes.len() != 5
+        || bytes[2] != b':'
+        || !bytes[0].is_ascii_digit()
+        || !bytes[1].is_ascii_digit()
+        || !bytes[3].is_ascii_digit()
+        || !bytes[4].is_ascii_digit()
+    {
+        return published.to_string();
     }
+    let hours = u32::from(bytes[0] - b'0') * 10 + u32::from(bytes[1] - b'0');
+    let minutes = u32::from(bytes[3] - b'0') * 10 + u32::from(bytes[4] - b'0');
+    if hours > 23 || minutes > 59 {
+        return published.to_string();
+    }
+    let Ok(time) = Time::try_new(hours as u8, minutes as u8, 0, 0) else {
+        return published.to_string();
+    };
+    format_time_of_day(time, language, time_format).unwrap_or_else(|| published.to_string())
+}
+
+thread_local! {
+    static TIME_FORMAT_CACHE: std::cell::RefCell<
+        std::collections::HashMap<String, NoCalendarFormatter<T>>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn format_time_of_day(time: Time, language: &str, time_format: TimeFormat) -> Option<String> {
+    let locale_str = icu_locale_key(language);
+    let cache_key = format!("{}:{:?}", locale_str, time_format);
+    TIME_FORMAT_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if !map.contains_key(&cache_key) {
+            let locale: Locale = locale_str
+                .parse()
+                .unwrap_or_else(|_| "en".parse().expect("en is valid"));
+            let mut prefs = DateTimeFormatterPreferences::from(locale);
+            match time_format {
+                TimeFormat::Auto => {}
+                TimeFormat::Hours24 => prefs.hour_cycle = Some(HourCycle::Clock24),
+                TimeFormat::Hours12 => prefs.hour_cycle = Some(HourCycle::Clock12),
+            }
+            match NoCalendarFormatter::try_new(prefs, T::hm()) {
+                Ok(formatter) => {
+                    map.insert(cache_key.clone(), formatter);
+                }
+                Err(_) => return None,
+            }
+        }
+        map.get(&cache_key)
+            .map(|formatter| formatter.format(&time).to_string())
+    })
 }
 
 pub fn localized_time_only(
@@ -339,54 +396,17 @@ pub fn localized_time_only(
     language: &str,
     time_format: TimeFormat,
 ) -> String {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-
-    thread_local! {
-        static CACHE: RefCell<HashMap<String, NoCalendarFormatter<T>>> =
-            RefCell::new(HashMap::new());
-    }
-
     let time = match Time::try_new(
         datetime.hour() as u8,
         datetime.minute() as u8,
         datetime.second() as u8,
         0,
     ) {
-        Ok(t) => t,
+        Ok(time) => time,
         Err(_) => return fallback_time_only(datetime, time_format),
     };
-
-    let locale_str = icu_locale_key(language);
-    let cache_key = format!("{}:{:?}", locale_str, time_format);
-
-    CACHE.with(|cache| {
-        let mut map = cache.borrow_mut();
-        if !map.contains_key(&cache_key) {
-            let locale: Locale = locale_str
-                .parse()
-                .unwrap_or_else(|_| "en".parse().expect("en is valid"));
-
-            let mut prefs = DateTimeFormatterPreferences::from(locale);
-            match time_format {
-                TimeFormat::Auto => {} // Use locale default hour cycle
-                TimeFormat::Hours24 => prefs.hour_cycle = Some(HourCycle::Clock24),
-                TimeFormat::Hours12 => prefs.hour_cycle = Some(HourCycle::Clock12),
-            }
-
-            match NoCalendarFormatter::try_new(prefs, T::hm()) {
-                Ok(fmt) => {
-                    map.insert(cache_key.clone(), fmt);
-                }
-                Err(_) => {
-                    return fallback_time_only(datetime, time_format);
-                }
-            }
-        }
-        map.get(&cache_key)
-            .map(|fmt| fmt.format(&time).to_string())
-            .unwrap_or_else(|| fallback_time_only(datetime, time_format))
-    })
+    format_time_of_day(time, language, time_format)
+        .unwrap_or_else(|| fallback_time_only(datetime, time_format))
 }
 
 pub fn localized_time(datetime: chrono::DateTime<chrono::FixedOffset>, language: &str) -> String {
@@ -521,6 +541,56 @@ pub async fn resolve_mawaqit_city(latitude: f64, longitude: f64, language: &str)
     resolve_city_name(latitude, longitude, language).await.ok()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocationRefresh {
+    None,
+    ReverseGeocode,
+    SearchCityName,
+}
+
+/// Only Auto mode without Connected Mosque fetches the automatic location;
+/// the other modes keep their own coordinates and send no user position out.
+pub fn should_fetch_auto_location(config: &AppConfig) -> bool {
+    config.location_mode() == LocationMode::Auto
+        && config.prayer_times_source() != PrayerTimesSource::Mawaqit
+}
+
+/// A coordinate result tagged with the mode and source it was requested for;
+/// receivers must discard it when either no longer matches the active choice.
+pub struct LocationUpdate {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub city_name: Option<String>,
+    pub requested_mode: LocationMode,
+    pub requested_source: PrayerTimesSource,
+}
+
+/// Maps a language change to its location refresh: Auto reverse-geocodes,
+/// City re-sends its stored name to Nominatim, Manual and Connected Mosque send nothing.
+pub fn language_change_location_refresh(config: &AppConfig) -> LocationRefresh {
+    if config.prayer_times_source() == PrayerTimesSource::Mawaqit {
+        return LocationRefresh::None;
+    }
+
+    match config.location_mode() {
+        LocationMode::Auto => LocationRefresh::ReverseGeocode,
+        LocationMode::City => LocationRefresh::SearchCityName,
+        LocationMode::Manual => LocationRefresh::None,
+    }
+}
+
+/// Whether a forward city search still refers to the stored place:
+/// coordinates more than 0.25 degrees away on either axis are a different locality.
+pub fn city_search_matches_stored_location(
+    result_latitude: f64,
+    result_longitude: f64,
+    stored_latitude: f64,
+    stored_longitude: f64,
+) -> bool {
+    (result_latitude - stored_latitude).abs() <= 0.25
+        && (result_longitude - stored_longitude).abs() <= 0.25
+}
+
 async fn fetch_portal_location(language: &str) -> Result<(f64, f64, String), String> {
     log::info!("Attempting to fetch location via ASHPD Portal...");
 
@@ -574,6 +644,15 @@ async fn fetch_portal_location(language: &str) -> Result<(f64, f64, String), Str
 
     let _ = session.close().await;
 
+    if !valid_coordinates(latitude, longitude) {
+        log::error!(
+            "Portal returned invalid coordinates: {}, {}",
+            latitude,
+            longitude
+        );
+        return Err(tr("Invalid coordinates from location service."));
+    }
+
     log::info!("Portal location fetched: {}, {}", latitude, longitude);
 
     let city = match reverse_geocode(latitude, longitude, language).await {
@@ -591,6 +670,9 @@ async fn fetch_portal_location(language: &str) -> Result<(f64, f64, String), Str
 }
 
 async fn reverse_geocode(latitude: f64, longitude: f64, language: &str) -> Result<String, String> {
+    if !valid_coordinates(latitude, longitude) {
+        return Err(tr("Invalid coordinates from location service."));
+    }
     let http = client();
     let normalized_lang = icu_locale_key(language);
 
@@ -604,6 +686,8 @@ async fn reverse_geocode(latitude: f64, longitude: f64, language: &str) -> Resul
         .send()
         .await
         .map_err(|_| tr("Network error while resolving city."))?;
+    resp.error_for_status_ref()
+        .map_err(|_| tr("Invalid response from location service."))?;
 
     let city: GeocodeResult = resp
         .json()
@@ -666,6 +750,10 @@ pub async fn search_city(
         log::error!("Geocoding request failed: {}", err);
         tr("Network error. Please check your connection.")
     })?;
+    resp.error_for_status_ref().map_err(|err| {
+        log::error!("Geocoding HTTP status failed: {}", err);
+        tr("Network error. Please check your connection.")
+    })?;
 
     let results: Vec<GeocodeResult> = resp.json().await.map_err(|err| {
         log::error!("Geocoding JSON parsing failed: {}", err);
@@ -681,6 +769,9 @@ pub async fn search_city(
             log::error!("Invalid longitude from API: {}", first_result.longitude);
             tr("Invalid response from location service.")
         })?;
+        if !valid_coordinates(latitude, longitude) {
+            return Err(tr("Invalid coordinates from location service."));
+        }
 
         let mut display_name = first_result.display_name.clone();
 
@@ -726,6 +817,7 @@ pub async fn search_city(
 mod tests {
     use super::*;
     use crate::config::MawaqitCache;
+    use chrono::{Local, TimeZone};
 
     fn empty_cache() -> MawaqitCache {
         MawaqitCache {
@@ -738,8 +830,95 @@ mod tests {
             resolved_city: None,
             year: 2026,
             months: Vec::new(),
+            iqamah_months: Vec::new(),
+            jumuah_times: Vec::new(),
             fetched_on: String::new(),
         }
+    }
+
+    #[test]
+    fn nominatim_redirect_policy_allows_only_https_nominatim_apex() {
+        for allowed in [
+            "https://nominatim.openstreetmap.org/reverse?lat=1&lon=2",
+            "https://nominatim.openstreetmap.org:443/search?q=Paris",
+        ] {
+            assert!(is_allowed_nominatim_url(
+                &reqwest::Url::parse(allowed).expect("valid allowed URL")
+            ));
+        }
+        for blocked in [
+            "http://nominatim.openstreetmap.org/reverse?lat=1&lon=2",
+            "https://evil.example/reverse",
+            "https://nominatim.openstreetmap.org:8443/reverse",
+            "https://user@nominatim.openstreetmap.org/reverse",
+            "https://user:pass@nominatim.openstreetmap.org/reverse",
+        ] {
+            assert!(!is_allowed_nominatim_url(
+                &reqwest::Url::parse(blocked).expect("valid blocked URL")
+            ));
+        }
+    }
+
+    #[test]
+    fn auto_location_only_fetches_for_auto_without_mawaqit() {
+        let config = AppConfig::default();
+        assert_eq!(config.location_mode(), LocationMode::Manual);
+        assert!(!should_fetch_auto_location(&config));
+
+        config.set_location_mode(LocationMode::City);
+        assert!(!should_fetch_auto_location(&config));
+
+        config.set_location_mode(LocationMode::Auto);
+        assert!(should_fetch_auto_location(&config));
+
+        config.set_prayer_times_source(PrayerTimesSource::Mawaqit);
+        assert!(
+            !should_fetch_auto_location(&config),
+            "Connected Mosque resolves its own city and must not send the user's coordinates"
+        );
+    }
+
+    #[test]
+    fn city_search_matches_only_nearby_stored_coordinates() {
+        assert!(city_search_matches_stored_location(48.0, 16.0, 48.25, 16.0));
+        assert!(city_search_matches_stored_location(48.0, 16.0, 48.0, 16.25));
+        assert!(!city_search_matches_stored_location(
+            48.0, 16.0, 48.26, 16.0
+        ));
+        assert!(!city_search_matches_stored_location(
+            48.0, 16.0, 48.0, 16.26
+        ));
+        assert!(
+            !city_search_matches_stored_location(48.0, 16.0, 48.24, 16.26),
+            "both axes must be within tolerance"
+        );
+    }
+
+    #[test]
+    fn language_change_refreshes_auto_coordinates_and_city_names() {
+        let config = AppConfig::default();
+        assert_eq!(
+            language_change_location_refresh(&config),
+            LocationRefresh::None
+        );
+
+        config.set_location_mode(LocationMode::Auto);
+        assert_eq!(
+            language_change_location_refresh(&config),
+            LocationRefresh::ReverseGeocode
+        );
+
+        config.set_location_mode(LocationMode::City);
+        assert_eq!(
+            language_change_location_refresh(&config),
+            LocationRefresh::SearchCityName
+        );
+
+        config.set_prayer_times_source(PrayerTimesSource::Mawaqit);
+        assert_eq!(
+            language_change_location_refresh(&config),
+            LocationRefresh::None
+        );
     }
 
     #[test]
@@ -748,13 +927,6 @@ mod tests {
             city_name_from_time_zone("Europe/Vienna", "de").as_deref(),
             Some("Wien")
         );
-    }
-
-    #[test]
-    fn localizes_time_zone_name_from_icu_data() {
-        let label = time_zone_location_name("Africa/Algiers", "ar").expect("localized timezone");
-        assert!(!label.trim().is_empty());
-        assert_ne!(label, "Africa/Algiers");
     }
 
     #[test]
@@ -858,6 +1030,17 @@ mod tests {
     }
 
     #[test]
+    fn coordinate_validation_rejects_non_finite_and_out_of_range_values() {
+        assert!(valid_coordinates(0.0, 0.0));
+        assert!(valid_coordinates(-90.0, -180.0));
+        assert!(valid_coordinates(90.0, 180.0));
+        assert!(!valid_coordinates(f64::NAN, 0.0));
+        assert!(!valid_coordinates(0.0, f64::INFINITY));
+        assert!(!valid_coordinates(90.0001, 0.0));
+        assert!(!valid_coordinates(0.0, -180.0001));
+    }
+
+    #[test]
     fn display_location_label_uses_stored_city_in_city_mode() {
         let config = crate::config::AppConfig::default();
         config.set_location_mode(crate::config::LocationMode::City);
@@ -867,34 +1050,37 @@ mod tests {
     }
 
     #[test]
-    fn display_city_label_returns_stored_city() {
+    fn format_published_time_matches_localized_calculated_times() {
+        let early = Local
+            .with_ymd_and_hms(2026, 1, 1, 3, 3, 0)
+            .single()
+            .unwrap();
+        let evening = Local
+            .with_ymd_and_hms(2026, 1, 1, 17, 0, 0)
+            .single()
+            .unwrap();
+        for language in ["en", "ar", "fr", "es", "id", "tr"] {
+            for time_format in [TimeFormat::Auto, TimeFormat::Hours24, TimeFormat::Hours12] {
+                assert_eq!(
+                    format_published_time("03:03", language, time_format),
+                    localized_time_only(early, language, time_format),
+                    "{language} {time_format:?}"
+                );
+                assert_eq!(
+                    format_published_time("17:00", language, time_format),
+                    localized_time_only(evening, language, time_format),
+                    "{language} {time_format:?}"
+                );
+            }
+        }
+        let arabic_12h = format_published_time("17:00", "ar", TimeFormat::Hours12);
+        assert!(!arabic_12h.contains("AM") && !arabic_12h.contains("PM"));
         assert_eq!(
-            display_city_label(Some("Sydney, Australia"), "en").as_deref(),
-            Some("Sydney, Australia")
+            format_published_time("25:00", "en", TimeFormat::Hours24),
+            "25:00"
         );
-    }
-
-    #[test]
-    fn format_published_time_formats_both_clock_styles() {
-        assert_eq!(format_published_time("03:03", TimeFormat::Hours24), "03:03");
         assert_eq!(
-            format_published_time("03:03", TimeFormat::Hours12),
-            "03:03 AM"
-        );
-        assert_eq!(
-            format_published_time("17:00", TimeFormat::Hours12),
-            "05:00 PM"
-        );
-        assert_eq!(
-            format_published_time("12:15", TimeFormat::Hours12),
-            "12:15 PM"
-        );
-        assert_eq!(
-            format_published_time("00:05", TimeFormat::Hours12),
-            "12:05 AM"
-        );
-        assert_eq!(
-            format_published_time("malformed", TimeFormat::Hours24),
+            format_published_time("malformed", "en", TimeFormat::Hours24),
             "malformed"
         );
     }

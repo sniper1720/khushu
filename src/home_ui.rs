@@ -22,8 +22,8 @@ pub fn refresh_home_ui(
     language: &str,
     config: &AppConfig,
 ) {
-    let now = crate::time::effective_now(config);
-    let hijri_text = crate::time::format_hijri_date(now, config.hijri_offset());
+    let today = crate::time::effective_today(config);
+    let hijri_text = crate::time::format_hijri_date(today, config.hijri_offset());
     hijri_label.set_label(&hijri_text);
 
     let text = location::display_location_label(config, language);

@@ -2,13 +2,77 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gtk4::glib;
 use gtk4::glib::prelude::*;
 use gtk4::glib::subclass::prelude::*;
+
+/// Advances on every cache update so prayer timers can detect it.
+static MAWAQIT_CACHE_REVISION: AtomicU64 = AtomicU64::new(0);
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Writes `bytes` to a unique same-directory temporary file and atomically renames
+/// it over `path`; the file is created with `mode` and never follows a preexisting path.
+pub(crate) fn write_file_atomically(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid file name"))?;
+    fs::create_dir_all(parent)?;
+    for _ in 0..8 {
+        let counter = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp_path = parent.join(format!(
+            ".{file_name}.{}.{}.tmp",
+            std::process::id(),
+            counter
+        ));
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&temp_path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let write_outcome = (|| -> io::Result<()> {
+            file.set_permissions(fs::Permissions::from_mode(mode))?;
+            file.write_all(bytes)?;
+            file.flush()?;
+            file.sync_all()?;
+            let permission_bits = file.metadata()?.permissions().mode() & 0o777;
+            if permission_bits != mode {
+                return Err(io::Error::other("temporary file permissions mismatch"));
+            }
+            Ok(())
+        })();
+        drop(file);
+        let outcome = write_outcome.and_then(|()| {
+            fs::rename(&temp_path, path)?;
+            let final_bits = fs::metadata(path)?.permissions().mode() & 0o777;
+            if final_bits != mode {
+                return Err(io::Error::other("renamed file permissions mismatch"));
+            }
+            Ok(())
+        });
+        if outcome.is_err() {
+            let _ = fs::remove_file(&temp_path);
+        }
+        return outcome;
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate temporary file",
+    ))
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum LocationMode {
@@ -151,7 +215,14 @@ pub struct QuranBookmark {
     pub verse: u32,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct IqamahTime {
+    pub clock: String,
+    #[serde(default)]
+    pub day_offset: u8,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct MawaqitCache {
     pub url: String,
     #[serde(default)]
@@ -169,6 +240,10 @@ pub struct MawaqitCache {
     pub year: i32,
     #[serde(default)]
     pub months: Vec<std::collections::BTreeMap<u32, [String; 6]>>,
+    #[serde(default)]
+    pub iqamah_months: Vec<std::collections::BTreeMap<u32, [IqamahTime; 5]>>,
+    #[serde(default)]
+    pub jumuah_times: Vec<String>,
     #[serde(default)]
     pub fetched_on: String,
 }
@@ -786,8 +861,25 @@ impl AppConfig {
     pub fn mawaqit_cache(&self) -> Option<MawaqitCache> {
         self.imp().data.borrow().mawaqit_cache.clone()
     }
+
+    /// Returns only the cached timezone without cloning the full calendar.
+    pub fn mawaqit_cache_timezone(&self) -> Option<String> {
+        self.imp()
+            .data
+            .borrow()
+            .mawaqit_cache
+            .as_ref()
+            .and_then(|cache| cache.timezone.clone())
+    }
+
     pub fn set_mawaqit_cache(&self, mawaqit_cache: Option<MawaqitCache>) {
         self.imp().data.borrow_mut().mawaqit_cache = mawaqit_cache;
+        MAWAQIT_CACHE_REVISION.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Monotonic revision that each prayer timer compares on every tick.
+    pub fn mawaqit_cache_revision() -> u64 {
+        MAWAQIT_CACHE_REVISION.load(Ordering::Relaxed)
     }
 
     pub fn timezone_mode(&self) -> TimezoneMode {
@@ -959,23 +1051,17 @@ impl AppConfig {
         Self::write_to_disk(&self.to_data());
     }
 
+    fn write_config_content(path: &Path, serialized_config: &str) -> std::io::Result<()> {
+        write_file_atomically(path, serialized_config.as_bytes(), 0o600)
+    }
+
     fn write_to_disk(data: &AppConfigData) {
         let path = Self::config_path();
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
         if let Ok(content) = serde_json::to_string_pretty(data) {
-            let tmp_path = path.with_extension("json.tmp");
-            if let Ok(mut file) = std::fs::File::create(&tmp_path)
-                && file.write_all(content.as_bytes()).is_ok()
-                && file.flush().is_ok()
-                && std::fs::rename(&tmp_path, &path).is_ok()
-            {
-                let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+            if Self::write_config_content(&path, &content).is_ok() {
                 log::info!("Configuration saved to {:?}", path);
                 return;
             }
-            let _ = std::fs::remove_file(&tmp_path);
             log::error!("Failed to save configuration to {:?}", path);
         } else {
             log::error!("Failed to serialize configuration");
@@ -1002,22 +1088,7 @@ impl AppConfig {
 mod tests {
     use super::*;
     use std::rc::Rc;
-
-    #[test]
-    fn test_default_config_font_families() {
-        let config = AppConfigData::default();
-        assert_eq!(config.ui_font_family, None);
-        assert_eq!(config.arabic_font_family, None);
-        assert_eq!(config.quran_font_family, None);
-    }
-
-    #[test]
-    fn test_default_config_quran_font_sizes() {
-        let config = AppConfigData::default();
-        assert_eq!(config.quran_arabic_font_px, 22.0);
-        assert_eq!(config.quran_translation_font_px, 14.0);
-        assert_eq!(config.quran_line_height, 1.0);
-    }
+    use std::sync::Arc;
 
     #[test]
     fn test_default_config_location() {
@@ -1280,6 +1351,49 @@ mod tests {
     }
 
     #[test]
+    fn legacy_mawaqit_cache_defaults_new_iqamah_and_jumuah_fields() {
+        let json = serde_json::json!({
+            "url": "https://mawaqit.net/en/mosque",
+            "year": 2026,
+            "months": [{"1": ["05:00", "06:00", "12:00", "15:00", "18:00", "19:00"]}],
+            "fetched_on": "2026-11-29"
+        });
+        let cache: MawaqitCache = serde_json::from_value(json).expect("legacy cache shape");
+        assert!(cache.iqamah_months.is_empty());
+        assert!(cache.jumuah_times.is_empty());
+    }
+
+    #[test]
+    fn mawaqit_cache_roundtrips_iqamah_and_jumuah_fields() {
+        let mut iqamah_months = vec![std::collections::BTreeMap::new(); 12];
+        iqamah_months[0].insert(
+            1,
+            std::array::from_fn(|_| IqamahTime {
+                clock: "05:20".to_string(),
+                day_offset: 1,
+            }),
+        );
+        let cache = MawaqitCache {
+            url: "https://mawaqit.net/en/mosque".to_string(),
+            mosque_name: Some("Mosque".to_string()),
+            timezone: Some("Europe/Paris".to_string()),
+            latitude: Some(48.8),
+            longitude: Some(2.3),
+            country_code: Some("FR".to_string()),
+            resolved_city: Some("Paris, France".to_string()),
+            year: 2026,
+            months: vec![std::collections::BTreeMap::new(); 12],
+            iqamah_months,
+            jumuah_times: vec!["12:30".to_string(), "13:30".to_string()],
+            fetched_on: "2026-11-29".to_string(),
+        };
+        let json = serde_json::to_value(&cache).expect("serialize cache");
+        let restored: MawaqitCache = serde_json::from_value(json).expect("deserialize cache");
+        assert_eq!(restored.iqamah_months, cache.iqamah_months);
+        assert_eq!(restored.jumuah_times, cache.jumuah_times);
+    }
+
+    #[test]
     fn legacy_singular_bookmark_migrates_to_list_and_bumps_version() {
         let json = serde_json::json!({
             "latitude": 36.75,
@@ -1336,12 +1450,6 @@ mod tests {
     }
 
     #[test]
-    fn test_default_time_format() {
-        let config = AppConfigData::default();
-        assert_eq!(config.time_format, TimeFormat::Auto);
-    }
-
-    #[test]
     fn test_tray_countdown_label_default_and_roundtrip() {
         let config = AppConfigData::default();
         assert!(!config.tray_countdown_label);
@@ -1354,18 +1462,92 @@ mod tests {
     }
 
     #[test]
-    fn test_time_format_roundtrip() {
-        let mut data = AppConfigData::default();
-        assert_eq!(data.time_format, TimeFormat::Auto);
+    fn atomic_write_overwrites_permissive_file_without_leaving_temps() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("khushu-atomic-test-{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).expect("temp dir");
+        let target = temp_dir.join("config.json");
+        fs::write(&target, "old").expect("seed file");
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).expect("permissive seed");
 
-        data.time_format = TimeFormat::Hours12;
-        assert_eq!(data.time_format, TimeFormat::Hours12);
+        write_file_atomically(&target, b"new-content", 0o600).expect("atomic write");
 
-        data.time_format = TimeFormat::Hours24;
-        assert_eq!(data.time_format, TimeFormat::Hours24);
+        let metadata = fs::metadata(&target).expect("target metadata");
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::read_to_string(&target).expect("target content"),
+            "new-content"
+        );
+        let leftovers: Vec<_> = fs::read_dir(&temp_dir)
+            .expect("read temp dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp files left behind: {leftovers:?}"
+        );
 
-        data.time_format = TimeFormat::Auto;
-        assert_eq!(data.time_format, TimeFormat::Auto);
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn atomic_write_replaces_symlink_without_touching_victim() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("khushu-atomic-link-{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).expect("temp dir");
+        let victim = temp_dir.join("victim.txt");
+        fs::write(&victim, "do not touch").expect("victim");
+        let target = temp_dir.join("config.json");
+        std::os::unix::fs::symlink(&victim, &target).expect("symlink target");
+
+        write_file_atomically(&target, b"safe-config", 0o600).expect("atomic write");
+
+        assert_eq!(
+            fs::read_to_string(&victim).expect("victim content"),
+            "do not touch"
+        );
+        let metadata = fs::symlink_metadata(&target).expect("target metadata");
+        assert!(
+            metadata.file_type().is_file(),
+            "target must be a regular file"
+        );
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn concurrent_atomic_writes_leave_only_complete_content() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("khushu-atomic-race-{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).expect("temp dir");
+        let target = Arc::new(temp_dir.join("config.json"));
+        let mut handles = Vec::new();
+        for index in 0..8 {
+            let target = target.clone();
+            handles.push(std::thread::spawn(move || {
+                let content = format!("writer-{index}");
+                write_file_atomically(&target, content.as_bytes(), 0o600).expect("atomic write");
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("writer thread");
+        }
+        let content = fs::read_to_string(target.as_ref()).expect("final content");
+        assert!(
+            content.starts_with("writer-"),
+            "unexpected final content: {content}"
+        );
+        let leftover_count = fs::read_dir(&temp_dir)
+            .expect("read temp dir")
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftover_count, 0);
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[test]

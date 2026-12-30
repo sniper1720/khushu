@@ -4,10 +4,10 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Khushu 1.3.5\n"
+"Project-Id-Version: Khushu 1.3.6\n"
 "Report-Msgid-Bugs-To: https://github.com/sniper1720/khushu/issues\n"
 "POT-Creation-Date: 2026-05-28 12:01+0700\n"
-"PO-Revision-Date: 2026-12-02 15:42+0000\n"
+"PO-Revision-Date: 2026-12-31 00:28+0000\n"
 "Last-Translator: WiqbalRar\n"
 "Language-Team: Indonesian\n"
 "Language: id\n"
@@ -45,11 +45,11 @@ msgstr ""
 "Khushu adalah aplikasi Muslim lengkap untuk Linux di desktop, tablet, dan "
 "ponsel pintar. Semua kebutuhan ibadah harian Anda tersedia dalam satu "
 "aplikasi, mulai dari jadwal salat yang akurat, notifikasi adzkar bawaan yang "
-"bertahap, hingga pembaca Al-Qur'an dengan murattal ayat per ayat."
+"bertahap, hingga pembaca Al-Qur'an dengan tilawah ayat per ayat."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Morning, Evening, and Night Adkar with built-in counters"
-msgstr "Al-Ma'surat Pagi, Sore, dan Malam dengan penghitung bawaan"
+msgstr "Adkar Pagi, Sore, dan Malam dengan penghitung bawaan"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Customizable Adhan system notifications (Makkah/Madinah audio)"
@@ -63,7 +63,7 @@ msgid ""
 "typography"
 msgstr ""
 "Pembaca Al-Qur'an dengan teks Utsmani autentik, terjemahan multibahasa, "
-"murattal ayat per ayat, pilihan qari, serta tipografi yang dapat disesuaikan."
+"tilawah ayat per ayat, pilihan qari, serta tipografi yang dapat disesuaikan."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Interactive Qibla compass"
@@ -74,8 +74,11 @@ msgid "Hijri calendar mapping"
 msgstr "Pemetaan kalender Hijriah"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
-msgid "Privacy-first local encryption for your location data"
-msgstr "Enkripsi lokal yang mengutamakan privasi untuk data lokasi Anda"
+msgid ""
+"Your location is stored locally in a file only your user account can read."
+msgstr ""
+"Lokasi Anda disimpan secara lokal dalam berkas yang hanya dapat dibaca oleh "
+"akun pengguna Anda."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Modern Libadwaita interface with adaptive Dark Mode"
@@ -121,15 +124,15 @@ msgid ""
 "and listen to recitations with selectable reciters"
 msgstr ""
 "Al-Qur'an: Baca ayat dalam bahasa Arab beserta terjemahannya, sesuaikan "
-"tipografi, dan dengarkan murattal dengan pilihan qari."
+"tipografi, dan dengarkan tilawah dengan pilihan qari."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
 "Adkar & Supplications: Access Daily Adkar with built-in counters and "
 "staggered notifications"
 msgstr ""
-"Al - Ma'surat dan Permohonan: Akses Al-Ma'surat harian dengan penghitung "
-"bawaan dan notifikasi bertahap"
+"Adkar dan Permohonan: Akses Adkar harian dengan penghitung bawaan dan "
+"notifikasi bertahap"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
@@ -164,7 +167,7 @@ msgstr "al-qur'an"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "recitation"
-msgstr "murattal"
+msgstr "tilawah"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "qibla"
@@ -244,7 +247,7 @@ msgstr "Memperbaiki label kosong pada pengaturan ikon tray di KDE."
 msgid ""
 "Fixed verse highlighting, navigation, and recitation on multi-Surah pages"
 msgstr ""
-"Memperbaiki penyorotan ayat, navigasi, dan murattal pada halaman yang memuat "
+"Memperbaiki penyorotan ayat, navigasi, dan tilawah pada halaman yang memuat "
 "beberapa surah."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
@@ -296,7 +299,7 @@ msgid ""
 "Added Noble Quran Recitation with ayah-by-ayah audio playback and reciter "
 "selection."
 msgstr ""
-"Menambahkan Murattal Al-Qur'an dengan pemutaran audio ayat per ayat dan "
+"Menambahkan Tilawah Al-Qur'an dengan pemutaran audio ayat per ayat dan "
 "pilihan qari."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
@@ -338,7 +341,9 @@ msgstr ""
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Fixed data loss on exit with synchronous atomic config save."
-msgstr "Fixed data loss on exit with synchronous atomic config save."
+msgstr ""
+"Kehilangan data saat keluar telah diperbaiki dengan penyimpanan konfigurasi "
+"atomik yang sinkron."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Fixed autostart portal command double-wrapping."
@@ -357,12 +362,12 @@ msgid ""
 "Fixed audio selection reverting on restart due to file check on bundled "
 "presets."
 msgstr ""
-"Fixed audio selection reverting on restart due to file check on bundled "
-"presets."
+"Pilihan audio yang kembali semula saat dimulai ulang akibat pemeriksaan "
+"berkas pada preset bawaan telah diperbaiki."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Improved audio playback engine with streaming decode."
-msgstr "Improved audio playback engine with streaming decode."
+msgstr "Mesin pemutaran audio ditingkatkan dengan dekode streaming."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Improved Qibla compass performance with Pango and bearing caching."
@@ -377,19 +382,23 @@ msgstr ""
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Improved config persistence with singleton save channel."
-msgstr "Improved config persistence with singleton save channel."
+msgstr ""
+"Persistensi konfigurasi ditingkatkan dengan saluran penyimpanan tunggal."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Fixed application crashes caused by notification re-entrancy."
-msgstr "Fixed application crashes caused by notification re-entrancy."
+msgstr "Kerusakan aplikasi akibat re-entransi notifikasi telah diperbaiki."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Fixed configuration data race when saving from multiple threads."
-msgstr "Fixed configuration data race when saving from multiple threads."
+msgstr ""
+"Race data konfigurasi saat menyimpan dari beberapa thread telah diperbaiki."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Fixed thread safety issues in locale setup and audio initialization."
-msgstr "Fixed thread safety issues in locale setup and audio initialization."
+msgstr ""
+"Masalah keamanan thread pada penyiapan lokal dan inisialisasi audio telah "
+"diperbaiki."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Replaced 26 unsafe unwrap() calls with proper error messages."
@@ -443,9 +452,12 @@ msgstr ""
 "baca, penyimpanan posisi bacaan, serta tipografi yang dapat disesuaikan."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
-msgid "Added Mawaqit API integration as an alternative prayer times source."
+msgid ""
+"Added Connected Mosque support using Mawaqit public prayer pages as an "
+"alternative prayer times source."
 msgstr ""
-"Ditambahkan integrasi API Mawaqit sebagai sumber waktu shalat alternatif."
+"Menambahkan dukungan Masjid Terhubung menggunakan halaman jadwal shalat "
+"publik Mawaqit sebagai sumber waktu shalat alternatif."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
@@ -508,16 +520,17 @@ msgstr ""
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Fixed AppStream metadata translation (descriptions and keywords)."
-msgstr "Fixed AppStream metadata translation (descriptions and keywords)."
+msgstr ""
+"Terjemahan metadata AppStream (deskripsi dan kata kunci) telah diperbaiki."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Improved tray behavior to update labels immediately on language change."
 msgstr ""
-"Improved tray behavior to update labels immediately on language change."
+"Perilaku baki ditingkatkan agar label diperbarui segera saat bahasa berubah."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Initial stable release of Khushu."
-msgstr "Initial stable release of Khushu."
+msgstr "Rilis stabil awal Khushu."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
@@ -629,9 +642,118 @@ msgstr ""
 "Memperbaiki masalah hilangnya semua waktu shalat saat transisi musim gugur "
 "Waktu Musim Panas (DST)"
 
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Added next-prayer countdowns to the tray tooltip and menu, plus an optional "
+"GNOME panel label"
+msgstr ""
+"Menambahkan hitung mundur waktu shalat berikutnya ke tooltip dan menu baki "
+"sistem, serta label panel GNOME opsional"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Updated Connected Mosque to read Mawaqit public prayer pages, with manual "
+"and daily refresh, mosque timezone display, preserved locations and "
+"timezones when switching sources, and published Iqamah times for Home and "
+"tray countdowns"
+msgstr ""
+"Memperbarui Masjid Terhubung untuk membaca halaman waktu shalat publik "
+"Mawaqit, dengan penyegaran manual dan harian, tampilan zona waktu masjid, "
+"penyimpanan lokasi dan zona waktu saat berpindah sumber, serta waktu Iqamah "
+"yang diterbitkan untuk hitung mundur Rumah dan baki sistem"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Added prayer-only Stop Adhan controls on Home and in the tray, with scoped "
+"Stop Adhan actions in Settings and notifications"
+msgstr ""
+"Menambahkan kontrol Stop Adzan khusus waktu shalat di Rumah dan baki sistem, "
+"dengan aksi Stop Adzan yang terpisah di Pengaturan dan notifikasi"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Added Friday Jumu'ah naming, showing Dhuhr as \"Jumua\" in the prayer list, "
+"countdown, tray, and notifications"
+msgstr ""
+"Menambahkan penamaan Jumu'ah, menampilkan Dzuhur sebagai \"Jumat\" di daftar "
+"shalat, hitung mundur, baki sistem, dan notifikasi"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Added bookmark toggles, a \"No results\" message for Quran search, accurate "
+"Juz stop boundaries, and accessible labels across prayer, recitation, Quran, "
+"calendar, Adkar, and settings"
+msgstr ""
+"Menambahkan tombol alih untuk penanda, pesan \"Tidak ada hasil\" untuk "
+"pencarian Al-Qur'an, batas akhir Juz yang akurat, dan label aksesibilitas di "
+"waktu shalat, tilawah, Al-Qur'an, kalender, Adkar, dan pengaturan"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Improved location privacy and setup: Auto location is skipped while "
+"Connected Mosque is active, outdated searches are cancelled, and Welcome "
+"shows validation errors and Flatpak autostart denial clearly"
+msgstr ""
+"Meningkatkan privasi dan pengaturan lokasi: lokasi otomatis dilewati saat "
+"Masjid Terhubung aktif, pencarian usang dibatalkan, dan layar selamat datang "
+"menampilkan kesalahan validasi serta penolakan mulai otomatis Flatpak dengan "
+"jelas"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Improved recitation downloads with file validation, timeouts, atomic cache "
+"writes, clear failure counts and errors, and delete confirmation"
+msgstr ""
+"Meningkatkan unduhan tilawah dengan validasi berkas, batas waktu, penulisan "
+"cache atomik, jumlah gagal dan kesalahan yang jelas, serta konfirmasi hapus"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Fixed Connected Mosque scheduling across timezones and date boundaries, "
+"Iqamah and Adhan alert timing, and font reset descriptions"
+msgstr ""
+"Memperbaiki penjadwalan Masjid Terhubung lintas zona waktu dan batas "
+"tanggal, waktu peringatan Iqamah dan Adzan, serta deskripsi pengaturan ulang "
+"font"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Updated packaging and translations: Snap moved to core26, Arch packaging now "
+"depends on libgcc instead of gcc-libs, and stock GTK and libadwaita dialogs "
+"now follow the app language"
+msgstr ""
+"Memperbarui pengemasan dan terjemahan: Snap pindah ke core26, pengemasan "
+"Arch kini bergantung pada libgcc alih-alih gcc-libs, dan dialog standar GTK "
+"serta libadwaita kini mengikuti bahasa aplikasi"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Connected Mosque mode using Mawaqit public prayer pages, with published "
+"Iqamah times, mosque timezone display, and manual and daily refresh"
+msgstr ""
+"Mode Masjid Terhubung menggunakan halaman waktu shalat publik Mawaqit, "
+"dengan waktu Iqamah yang diterbitkan, tampilan zona waktu masjid, serta "
+"penyegaran manual dan harian"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Next-prayer countdown in the tray tooltip and menu, with an optional GNOME "
+"panel label (requires the AppIndicator extension)"
+msgstr ""
+"Hitung mundur waktu shalat berikutnya di tooltip dan menu baki sistem, dengan "
+"label panel GNOME opsional (memerlukan ekstensi AppIndicator)"
+
 # =============================================================================
 # SECTION 2: CALENDAR
 # =============================================================================
+#: src/calendar.rs
+msgid "Previous Month"
+msgstr "Bulan Sebelumnya"
+
+#: src/calendar.rs
+msgid "Next Month"
+msgstr "Bulan Berikutnya"
+
 #: src/time.rs
 msgid "Muharram"
 msgstr "Muharram"
@@ -886,16 +1008,22 @@ msgid "Prayer times unavailable. Retrying..."
 msgstr "Waktu shalat tidak tersedia. Mencoba lagi..."
 
 #. TRANSLATORS: {} is the prayer name. "1m" is a one-minute abbreviation.
-#: src/timer_controller.rs
+#: src/background.rs
 #, rust-format
 msgid "Iqamah for {} in 1m"
 msgstr "Iqamah {} dalam 1 mnt"
 
 #. TRANSLATORS: {} is the prayer name. The second {} is a minute count with the "m" abbreviation.
-#: src/timer_controller.rs
+#: src/background.rs
 #, rust-format
 msgid "Iqamah for {} in {}m"
 msgstr "Iqamah {} dalam {} mnt"
+
+#. TRANSLATORS: First placeholder is the prayer name; second is the remaining HH:MM:SS time.
+#: src/timer_controller.rs
+#, rust-format
+msgid "Iqamah for {} in {}"
+msgstr "Iqamah {} dalam {}"
 
 #. TRANSLATORS: Shown when the next prayer time has arrived, for example Fajr now.
 #: src/timer_controller.rs
@@ -949,6 +1077,55 @@ msgstr "BL"
 # =============================================================================
 # SECTION 5: NOBLE QURAN
 # =============================================================================
+#: src/quran.rs
+msgid "No results"
+msgstr "Tidak ada hasil"
+
+#: src/quran.rs
+msgid "Try a different word or surah name."
+msgstr "Coba kata atau nama surah yang berbeda."
+
+#: src/quran.rs
+msgid "Previous Page"
+msgstr "Halaman Sebelumnya"
+
+#: src/quran.rs
+msgid "Next Page"
+msgstr "Halaman Berikutnya"
+
+#: src/quran.rs
+msgid "Remove Bookmark"
+msgstr "Hapus Penanda"
+
+#: src/quran.rs
+msgid "Add Bookmark"
+msgstr "Tambah Penanda"
+
+#: src/reciter_ui.rs
+#, rust-format
+msgid "Delete {}?"
+msgstr "Hapus {}?"
+
+#: src/reciter_ui.rs
+#, rust-format
+msgid ""
+"{} downloaded verses will be removed. You can download them again later."
+msgstr ""
+"{} ayat yang diunduh akan dihapus. Anda dapat mengunduhnya kembali nanti."
+
+#: src/reciter_ui.rs src/welcome.rs
+msgid "Cancel"
+msgstr "Batal"
+
+#: src/reciter_ui.rs
+msgid "Could not delete downloaded verses."
+msgstr "Tidak dapat menghapus ayat yang diunduh."
+
+#: src/reciter_ui.rs
+#, rust-format
+msgid "{} / {} verses downloaded; {} failed"
+msgstr "{} / {} ayat diunduh; {} gagal"
+
 #: src/quran.rs
 msgid "Search surahs"
 msgstr "Cari Surat"
@@ -1020,10 +1197,6 @@ msgstr "Kembali"
 #: src/quran.rs
 msgid "Start of Surah"
 msgstr "Memulai SUrat"
-
-#: src/quran.rs
-msgid "Bookmark"
-msgstr "Bookmark"
 
 #: src/quran.rs
 msgid "Typography Options"
@@ -1174,6 +1347,14 @@ msgstr "Jeda"
 # SECTION 6: ADKAR
 # =============================================================================
 #: src/adkar.rs
+msgid "Remove from Favorites"
+msgstr "Hapus dari Favorit"
+
+#: src/adkar.rs
+msgid "Add to Favorites"
+msgstr "Tambah ke Favorit"
+
+#: src/adkar.rs
 msgid "Morning"
 msgstr "Pagi"
 
@@ -1188,9 +1369,42 @@ msgstr "Malam"
 # =============================================================================
 # SECTION 7: SETTINGS
 # =============================================================================
+#: src/audio.rs
+msgid "Recitation unavailable"
+msgstr "Tilawah tidak tersedia"
+
+#: src/audio.rs
+msgid "Could not load this verse. Check your connection and try again."
+msgstr "Tidak dapat memuat ayat ini. Periksa koneksi Anda lalu coba lagi."
+
+#: src/location.rs
+msgid "Invalid coordinates from location service."
+msgstr "Koordinat dari layanan lokasi tidak valid."
+
 #: src/settings_ui.rs
-msgid "⏹ Stop Adhan"
-msgstr "⏹ Stop Adzan"
+msgid "No schedule for today. Refresh now."
+msgstr "Tidak ada jadwal untuk hari ini. Segarkan sekarang."
+
+#. TRANSLATORS: Settings row subtitle. The label appears on GNOME with the AppIndicator extension. "Panel" means the GNOME top bar.
+#: src/settings_ui.rs
+msgid ""
+"Shows the next prayer and time beside the icon on GNOME with the "
+"AppIndicator extension. Takes panel space."
+msgstr ""
+"Menampilkan shalat berikutnya dan waktu tersisa di samping ikon di GNOME "
+"dengan ekstensi AppIndicator. Memakan ruang panel."
+
+#: src/settings_ui.rs
+msgid "Jumua"
+msgstr "Jumat"
+
+#: src/settings_ui.rs src/timer_controller.rs
+msgid "Prayer times unavailable"
+msgstr "Waktu shalat tidak tersedia"
+
+#: src/settings_ui.rs
+msgid "Refresh the mosque schedule in Settings."
+msgstr "Segarkan jadwal masjid di Pengaturan."
 
 #: src/settings_ui.rs
 msgid "General"
@@ -1257,14 +1471,6 @@ msgstr "Jalankan Khushu di latar belakang saat Anda masuk."
 msgid "Show Countdown Next to Tray Icon"
 msgstr "Tampilkan hitung mundur di samping ikon baki sistem"
 
-#. TRANSLATORS: Settings row subtitle. "Panel" means the GNOME top bar.
-#: src/settings_ui.rs
-msgid ""
-"Shows the next prayer and time beside the icon on GNOME. Takes panel space."
-msgstr ""
-"Menampilkan salat berikutnya dan waktu tersisa di samping ikon di GNOME. "
-"Memakan ruang panel."
-
 #: src/settings_ui.rs src/welcome.rs
 msgid "Autostart was denied by the system."
 msgstr "Fitur Autostart ditolak oleh sistem."
@@ -1325,13 +1531,12 @@ msgstr "Pencarian Kota"
 msgid "Search"
 msgstr "Pencarian"
 
-#: src/settings_ui.rs
 msgid "City not found. Please try again."
 msgstr "Kota tidak ketemu. Coba lagi."
 
 #: src/settings_ui.rs
 msgid "Auto Detection"
-msgstr "Auto Detection"
+msgstr "Deteksi Otomatis"
 
 #: src/settings_ui.rs
 msgid "Update Now"
@@ -1578,7 +1783,7 @@ msgstr "Dapatkan notifikasi saat waktunya Iqamah."
 
 #: src/settings_ui.rs
 msgid "Morning, evening, and night invocation reminders."
-msgstr "Al-Ma'surat Pagi, Sore, dan Malam dengan penghitung bawaan"
+msgstr "Adkar Pagi, Sore, dan Malam dengan penghitung bawaan"
 
 #: src/settings_ui.rs
 msgid "Adhan Only Mode"
@@ -1653,11 +1858,11 @@ msgstr "Volume Adzan"
 
 #: src/settings_ui.rs
 msgid "Volume level (0–100%)"
-msgstr "Volume level (0–100%)"
+msgstr "Tingkat volume (0–100%)"
 
 #: src/settings_ui.rs
-msgid "▶ Preview Adhan"
-msgstr "▶ Pratinjau Adzan"
+msgid "Preview Adhan"
+msgstr "Pratinjau Azan"
 
 #: src/settings_ui.rs
 msgid "Makkah Adhan"
@@ -1705,7 +1910,7 @@ msgstr "Gagal menerima pembaruan lokasi."
 
 #: src/location.rs
 msgid "Location service disconnected unexpectedly."
-msgstr "Location service disconnected unexpectedly."
+msgstr "Layanan lokasi terputus secara tidak terduga."
 
 #: src/location.rs
 msgid "Location request timed out. Please check your system settings."
@@ -1717,11 +1922,11 @@ msgstr "Kesalahan jaringan saat mencari nama kota."
 
 #: src/location.rs
 msgid "Invalid response from location service."
-msgstr "Invalid response from location service."
+msgstr "Respons tidak valid dari layanan lokasi."
 
 #: src/location.rs
 msgid "Could not find city name for these coordinates."
-msgstr "Could not find city name for these coordinates."
+msgstr "Tidak dapat menemukan nama kota untuk koordinat ini."
 
 #: src/location.rs
 msgid "Network error. Please check your connection."
@@ -1808,18 +2013,16 @@ msgstr "Amiri Quran (Bawaan)"
 msgid "Restore to default"
 msgstr "Pulihkan ke bawaan"
 
-#: src/settings_ui.rs
 msgid "Used for Arabic content, such as the adkar texts."
 msgstr "Digunakan untuk konten berbahasa Arab, seperti teks adzkar."
 
-#: src/settings_ui.rs
 msgid ""
 "Must support Uthmani Quran script; otherwise verses may render incorrectly."
 msgstr ""
 "Harus mendukung rasm Utsmani Al-Qur'an; jika tidak, ayat mungkin tidak "
 "tertampil dengan benar."
 
-#: src/audio.rs
+#: src/settings_ui.rs
 msgid "File not usable or unsupported format"
 msgstr "Berkas tidak dapat digunakan atau formatnya tidak didukung."
 
@@ -1879,7 +2082,7 @@ msgstr "Zona lintang tinggi dan kutub"
 # =============================================================================
 # SECTION 8: APP UI & SYSTEM ACTIONS
 # =============================================================================
-#: src/background.rs src/settings_ui.rs src/timer_controller.rs
+#: src/audio.rs
 msgid "Open Khushu"
 msgstr "Buka Khushu"
 
@@ -1895,7 +2098,7 @@ msgstr "Waktu Ibadah"
 msgid "Toggle Sidebar"
 msgstr "Tampilkan Bilah Samping"
 
-#: src/main.rs src/settings_ui.rs src/timer_controller.rs
+#: src/background.rs src/pages.rs src/settings_ui.rs src/timer_controller.rs
 msgid "Stop Adhan"
 msgstr "Stop Adzan"
 
@@ -1921,7 +2124,7 @@ msgstr "Kebijakan Privasi"
 
 #: src/main.rs
 msgid "Quran Text, Translations & Recitations"
-msgstr "Teks, Terjemahan & Murattal Al-Qur'an"
+msgstr "Teks, Terjemahan & Tilawah Al-Qur'an"
 
 #: src/main.rs
 msgid ""
@@ -1932,7 +2135,7 @@ msgid ""
 msgstr ""
 "Teks Arab dari Tanzil.net. Terjemahan bahasa Inggris, Prancis, Spanyol, dan "
 "Turki dari Tanzil.net. Terjemahan bahasa Indonesia dari QuranEnc.com "
-"(Ensiklopedia Al-Qur'an Mulia). Audio murattal disediakan oleh VerseByVerse "
+"(Ensiklopedia Al-Qur'an Mulia). Audio tilawah disediakan oleh VerseByVerse "
 "Quran."
 
 #: src/main.rs
@@ -1966,7 +2169,7 @@ msgstr "Kiblat"
 
 #: src/nav_ui.rs src/pages.rs src/settings_ui.rs
 msgid "Adkar"
-msgstr "Al-Ma'surat"
+msgstr "Adkar"
 
 #: src/nav_ui.rs src/pages.rs
 msgid "Noble Quran"
@@ -1974,7 +2177,7 @@ msgstr "Al-Qur'anul Karim"
 
 #: src/nav_ui.rs src/pages.rs
 msgid "Settings"
-msgstr "Setelan"
+msgstr "Pengaturan"
 
 #: src/nav_ui.rs src/pages.rs
 msgid "About"
@@ -2015,7 +2218,19 @@ msgstr ""
 # =============================================================================
 # SECTION 9: GENERAL & MISCELLANEOUS
 # =============================================================================
-#: src/i18n.rs src/welcome.rs
+#: src/welcome.rs
+msgid "Autostart Not Enabled"
+msgstr "Mulai Otomatis Tidak Aktif"
+
+#: src/welcome.rs
+msgid "Khushu can still be used, but it will not start at login."
+msgstr "Khushu tetap dapat digunakan, tetapi tidak akan berjalan saat masuk."
+
+#: src/welcome.rs
+msgid "Continue Without Autostart"
+msgstr "Lanjutkan Tanpa Mulai Otomatis"
+
+#: src/welcome.rs
 msgid "Welcome to Khushu"
 msgstr "Selamat Datang di Khushu"
 
@@ -2066,3 +2281,14 @@ msgstr "Lanjut"
 #: src/mawaqit.rs
 msgid "Mawaqit fetch failed"
 msgstr "Gagal mengambil data Mawaqit"
+
+#: src/mawaqit.rs
+msgid "Mawaqit changed its page format. A Khushu update is required."
+msgstr "Format halaman Mawaqit berubah. Diperlukan pembaruan Khushu."
+
+#~ msgid ""
+#~ "Updated packaging and translations: Snap moved to core26 and stock GTK "
+#~ "and libadwaita dialogs now follow the app language"
+#~ msgstr ""
+#~ "Memperbarui pengemasan dan terjemahan: Snap pindah ke core26 dan dialog "
+#~ "standar GTK serta libadwaita kini mengikuti bahasa aplikasi"

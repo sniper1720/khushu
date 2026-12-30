@@ -6,7 +6,7 @@
   [![Rust](https://img.shields.io/badge/Language-Rust-fa4f28?style=flat-square&logo=rust)](https://www.rust-lang.org/)
   [![GTK4](https://img.shields.io/badge/GUI-GTK4-4a86cf?style=flat-square&logo=gnome)](https://gtk.org/)
   [![Libadwaita](https://img.shields.io/badge/Style-Libadwaita-62a0ea?style=flat-square&logo=gnome)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
-  [![Version](https://img.shields.io/badge/Version-1.3.5-success?style=flat-square)](#)
+  [![Version](https://img.shields.io/badge/Version-1.3.6-success?style=flat-square)](#)
   [![License](https://img.shields.io/badge/License-GPL_v3-blue?style=flat-square)](LICENSE)
   [![Translations](https://img.shields.io/badge/Languages-6_Supported-9cf?style=flat-square)](#)
 
@@ -42,6 +42,7 @@ Named after the state of heart-presence and humility in prayer (Salah), the app 
 ## Features
 
 - **Accurate Prayer (Salah) Times**: Offline calculations with standard methods (MWL, ISNA, Egypt, etc.) plus recommended high-latitude and polar estimation methods.
+- **Connected Mosque**: Use a mosque's published prayer and Iqamah times from Mawaqit public prayer pages, with manual and daily refresh, plus mosque timezone display.
 - **Privacy-First Location**:
     - **Manual**: Enter coordinates manually (Zero network usage).
     - **City Search**: Search via OpenStreetMap (Minimal data).
@@ -56,7 +57,7 @@ Named after the state of heart-presence and humility in prayer (Salah), the app 
 - **Hijri Calendar**: Current Hijri date displayed on dashboard.
 - **Secure Configuration**: Your sensitive settings (like latitude/longitude) are stored locally with restricted file permissions.
 - **Modern UI**: Native Libadwaita interface with adaptive dark mode and system tray integration.
-- **Tray Countdown**: Shows the next prayer and remaining time beside the tray icon on GNOME Shell. (Requires the AppIndicator extension.)
+- **Tray Countdown**: The tray tooltip and menu show the next prayer and remaining time; an optional GNOME Shell panel label shows it beside the icon and is off by default. (Panel label requires the AppIndicator extension.)
 
 ## What's Next? (Roadmap)
 
@@ -68,6 +69,7 @@ Khushu is under active development. Our goal is to build the premier all-in-one 
 - [x] **v1.3.0 — High-Latitude Support**: Migrated prayer time library from salah to mawaqit, added `LocalRelativeEstimation` rule for high-latitude zones (48.6°–66.5°) and `NearestLatitude` polar fallback (>66.5°), ensuring accurate prayer times at extreme latitudes.
 - [ ] **Tafsir (v1.4.0)**: We are working on an in-depth Quran commentary experience with classical and modern exegeses including Al-Muyassar, Ibn Kathir, Tabari, Qurtubi, and Al-Saddi, fetched per-surah with offline caching.
 - [ ] **Islamic Essentials (v1.5.0)**: We are working on a few more tools, including a simple Zakat calculator, a way to reflect on the 99 Names of Allah, and a collection of the Forty Hadith of Nawawi.
+- [ ] **Recitation Practice (v1.6.0, exploring)**: We are evaluating on-device Quran recitation practice that follows you word by word and notes memorization slips.
 - [ ] **Beyond the Desktop (v2.0.0)**: We want Khushu to be wherever you are. This means perfecting the experience for Linux mobile (Phosh/Plasma) and exploring an Android version by leveraging the same core logic we already built.
 
 ## Installation
@@ -165,6 +167,8 @@ Khushu is designed with privacy as a core principle. Here is exactly what data l
 | **None** | "Manual" location mode | Nothing | You enter coordinates yourself; no location network traffic |
 
 **Local storage:** Latitude and longitude stay on your device in **Manual** and **City Search** location modes. **Auto** mode sends them to OpenStreetMap Nominatim for reverse geocoding. **Connected Mosque** sends the mosque coordinates to Nominatim to name the city and fetches the schedule from mawaqit.net.
+
+**Mawaqit pages:** Connected Mosque reads public mosque pages on mawaqit.net. It is an independent, non-official reader, not a Mawaqit API integration, and will be removed if Mawaqit requests it.
 
 **No analytics, no telemetry, no accounts.** Prayer calculations in **Calculated (Offline)** mode, Adkar, Hijri dates, and Qibla bearing are computed locally on your device.
 

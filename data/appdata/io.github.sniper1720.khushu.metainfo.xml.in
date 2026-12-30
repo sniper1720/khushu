@@ -13,12 +13,14 @@
     </p>
     <ul>
       <li>Accurate offline prayer (Salah) calculation methods, including recommended high-latitude and polar estimation methods.</li>
+      <li>Connected Mosque mode using Mawaqit public prayer pages, with published Iqamah times, mosque timezone display, and manual and daily refresh</li>
       <li>Morning, Evening, and Night Adkar with built-in counters</li>
       <li>Customizable Adhan system notifications (Makkah/Madinah audio)</li>
+      <li>Next-prayer countdown in the tray tooltip and menu, with an optional GNOME panel label (requires the AppIndicator extension)</li>
       <li>Dedicated Noble Quran reader with authentic Uthmanic text, multi-language translations, ayah-by-ayah recitation, selectable reciters, and adjustable typography</li>
       <li>Interactive Qibla compass</li>
       <li>Hijri calendar mapping</li>
-      <li>Privacy-first local encryption for your location data</li>
+      <li>Your location is stored locally in a file only your user account can read.</li>
       <li>Modern Libadwaita interface with adaptive Dark Mode</li>
       <li>Multi-language support</li>
     </ul>
@@ -82,6 +84,21 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.3.6" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Added next-prayer countdowns to the tray tooltip and menu, plus an optional GNOME panel label</li>
+          <li>Updated Connected Mosque to read Mawaqit public prayer pages, with manual and daily refresh, mosque timezone display, preserved locations and timezones when switching sources, and published Iqamah times for Home and tray countdowns</li>
+          <li>Added prayer-only Stop Adhan controls on Home and in the tray, with scoped Stop Adhan actions in Settings and notifications</li>
+          <li>Added Friday Jumu'ah naming, showing Dhuhr as "Jumua" in the prayer list, countdown, tray, and notifications</li>
+          <li>Added bookmark toggles, a "No results" message for Quran search, accurate Juz stop boundaries, and accessible labels across prayer, recitation, Quran, calendar, Adkar, and settings</li>
+          <li>Improved location privacy and setup: Auto location is skipped while Connected Mosque is active, outdated searches are cancelled, and Welcome shows validation errors and Flatpak autostart denial clearly</li>
+          <li>Improved recitation downloads with file validation, timeouts, atomic cache writes, clear failure counts and errors, and delete confirmation</li>
+          <li>Fixed Connected Mosque scheduling across timezones and date boundaries, Iqamah and Adhan alert timing, and font reset descriptions</li>
+          <li>Updated packaging and translations: Snap moved to core26, Arch packaging now depends on libgcc instead of gcc-libs, and stock GTK and libadwaita dialogs now follow the app language</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.5" date="2026-10-16">
       <description>
         <ul>
@@ -222,7 +239,7 @@
       <description>
         <ul>
           <li>Added a fully offline Noble Qur'an module featuring the Qur'anic text in Uthmanic orthography (rasm), translations, mushaf-style navigation, diacritic-aware search, saved reading positions, and adjustable typography.</li>
-          <li>Added Mawaqit API integration as an alternative prayer times source.</li>
+          <li>Added Connected Mosque support using Mawaqit public prayer pages as an alternative prayer times source.</li>
           <li>Added ICU-backed localization for location and timezone labels, plus validated custom IANA timezone editing.</li>
           <li>Reorganized settings into clearer General, Prayer Setup, and Alerts sections with improved inline editing behavior.</li>
           <li>Fixed Snap tray icon visibility via an upstream patch to ksni (resolves AppArmor D-Bus blocking).</li>

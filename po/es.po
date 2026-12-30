@@ -2,10 +2,10 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Khushu 1.3.5\n"
+"Project-Id-Version: Khushu 1.3.6\n"
 "Report-Msgid-Bugs-To: https://github.com/sniper1720/khushu/issues\n"
 "POT-Creation-Date: 2026-03-04 20:21+0100\n"
-"PO-Revision-Date: 2026-12-02 15:42+0000\n"
+"PO-Revision-Date: 2026-12-31 00:28+0000\n"
 "Last-Translator: Djalel Oukid (sniper1720)\n"
 "Language-Team: Spanish\n"
 "Language: es\n"
@@ -72,8 +72,11 @@ msgid "Hijri calendar mapping"
 msgstr "Calendario Hijri"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
-msgid "Privacy-first local encryption for your location data"
-msgstr "Cifrado local de datos de ubicación con prioridad en la privacidad"
+msgid ""
+"Your location is stored locally in a file only your user account can read."
+msgstr ""
+"Tu ubicación se almacena localmente en un archivo que solo tu cuenta de "
+"usuario puede leer."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Modern Libadwaita interface with adaptive Dark Mode"
@@ -135,7 +138,7 @@ msgid ""
 "settings"
 msgstr ""
 "Configuración de la aplicación: configura tu ubicación, idioma, apariencia y "
-"ajustes de oración"
+"configuración de oración"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Djalel Oukid"
@@ -456,10 +459,12 @@ msgstr ""
 "lectura y tipografía ajustable."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
-msgid "Added Mawaqit API integration as an alternative prayer times source."
+msgid ""
+"Added Connected Mosque support using Mawaqit public prayer pages as an "
+"alternative prayer times source."
 msgstr ""
-"Se añadió la integración de Mawaqit API como fuente alternativa de horarios "
-"de oración."
+"Se añadió compatibilidad con Mezquita conectada mediante las páginas "
+"públicas de oración de Mawaqit como fuente alternativa de horarios."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
@@ -475,8 +480,8 @@ msgid ""
 "Reorganized settings into clearer General, Prayer Setup, and Alerts sections "
 "with improved inline editing behavior."
 msgstr ""
-"Se reorganizaron los ajustes en secciones más claras: General, Configuración "
-"de oración y Alertas, con mejoras en la edición en línea."
+"Se reorganizó la configuración en secciones más claras: General, "
+"Configuración de oración y Alertas, con mejoras en la edición en línea."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid ""
@@ -575,12 +580,13 @@ msgstr ""
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Added font settings for the interface, Arabic text, and Quran"
 msgstr ""
-"Se añadieron ajustes de fuente para la interfaz, el texto en árabe y el "
-"Corán."
+"Se añadió la configuración de fuentes para la interfaz, el texto en árabe y "
+"el Corán."
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Added 12-hour (AM/PM) time format option in Settings"
-msgstr "Se añadió la opción de formato de hora de 12 horas (AM/PM) en Ajustes"
+msgstr ""
+"Se añadió la opción de formato de hora de 12 horas (AM/PM) en Configuración"
 
 #: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
 msgid "Fixed \"System Default\" language not persisting after restart"
@@ -656,9 +662,125 @@ msgstr ""
 "desaparecían durante la transición al horario de invierno (cambio de horario "
 "de verano)"
 
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Added next-prayer countdowns to the tray tooltip and menu, plus an optional "
+"GNOME panel label"
+msgstr ""
+"Se añadieron cuentas atrás de la próxima oración a la descripción emergente "
+"y al menú de la bandeja del sistema, además de una etiqueta opcional en el "
+"panel de GNOME"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Updated Connected Mosque to read Mawaqit public prayer pages, with manual "
+"and daily refresh, mosque timezone display, preserved locations and "
+"timezones when switching sources, and published Iqamah times for Home and "
+"tray countdowns"
+msgstr ""
+"Se actualizó Mezquita conectada para leer las páginas públicas de oración de "
+"Mawaqit, con actualización manual y diaria, visualización de la zona horaria "
+"de la mezquita, conservación de ubicaciones y zonas horarias al cambiar de "
+"fuente, y horarios de Iqamah publicados para las cuentas atrás de Inicio y "
+"de la bandeja"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Added prayer-only Stop Adhan controls on Home and in the tray, with scoped "
+"Stop Adhan actions in Settings and notifications"
+msgstr ""
+"Se añadieron controles de Detener Adhan solo para la oración en Inicio y en "
+"la bandeja del sistema, con acciones de Detener Adhan específicas en "
+"Configuración y notificaciones"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Added Friday Jumu'ah naming, showing Dhuhr as \"Jumua\" in the prayer list, "
+"countdown, tray, and notifications"
+msgstr ""
+"Se añadió el nombre del viernes, mostrando Dhuhr como \"Yumu’ah\" en la "
+"lista de oraciones, la cuenta atrás, la bandeja del sistema y las "
+"notificaciones"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Added bookmark toggles, a \"No results\" message for Quran search, accurate "
+"Juz stop boundaries, and accessible labels across prayer, recitation, Quran, "
+"calendar, Adkar, and settings"
+msgstr ""
+"Se añadieron botones de alternancia para marcadores, un mensaje \"Sin "
+"resultados\" para la búsqueda del Corán, límites precisos de fin de Juz y "
+"etiquetas accesibles en oración, recitación, Corán, calendario, Adkar y "
+"configuración"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Improved location privacy and setup: Auto location is skipped while "
+"Connected Mosque is active, outdated searches are cancelled, and Welcome "
+"shows validation errors and Flatpak autostart denial clearly"
+msgstr ""
+"Se mejoraron la privacidad y la configuración de ubicación: la ubicación "
+"automática se omite mientras Mezquita conectada está activa, las búsquedas "
+"obsoletas se cancelan y la pantalla de bienvenida muestra claramente los "
+"errores de validación y el rechazo del inicio automático en Flatpak"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Improved recitation downloads with file validation, timeouts, atomic cache "
+"writes, clear failure counts and errors, and delete confirmation"
+msgstr ""
+"Se mejoraron las descargas de recitación con validación de archivos, tiempos "
+"de espera, escrituras atómicas en caché, recuentos y errores de fallo "
+"claros, y confirmación antes de eliminar"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Fixed Connected Mosque scheduling across timezones and date boundaries, "
+"Iqamah and Adhan alert timing, and font reset descriptions"
+msgstr ""
+"Se corrigieron la programación de Mezquita conectada entre zonas horarias y "
+"límites de fecha, el momento de las alertas de Iqamah y Adhan, y las "
+"descripciones al restablecer las fuentes"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Updated packaging and translations: Snap moved to core26, Arch packaging now "
+"depends on libgcc instead of gcc-libs, and stock GTK and libadwaita dialogs "
+"now follow the app language"
+msgstr ""
+"Se actualizaron el empaquetado y las traducciones: Snap pasó a core26, el "
+"empaquetado de Arch ahora depende de libgcc en lugar de gcc-libs y los "
+"diálogos estándar de GTK y libadwaita ahora siguen el idioma de la aplicación"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Connected Mosque mode using Mawaqit public prayer pages, with published "
+"Iqamah times, mosque timezone display, and manual and daily refresh"
+msgstr ""
+"Modo Mezquita conectada mediante las páginas públicas de oración de Mawaqit, "
+"con horarios de Iqamah publicados, visualización de la zona horaria de la "
+"mezquita, así como actualización manual y diaria"
+
+#: data/appdata/io.github.sniper1720.khushu.metainfo.xml.in
+msgid ""
+"Next-prayer countdown in the tray tooltip and menu, with an optional GNOME "
+"panel label (requires the AppIndicator extension)"
+msgstr ""
+"Cuenta atrás de la próxima oración en la descripción emergente y el menú de "
+"la bandeja del sistema, con una etiqueta opcional en el panel de GNOME "
+"(requiere la extensión AppIndicator)"
+
 # =============================================================================
 # SECTION 2: CALENDAR
 # =============================================================================
+#: src/calendar.rs
+msgid "Previous Month"
+msgstr "Mes anterior"
+
+#: src/calendar.rs
+msgid "Next Month"
+msgstr "Mes siguiente"
+
 #: src/time.rs
 msgid "Muharram"
 msgstr "Muharram"
@@ -913,16 +1035,22 @@ msgid "Prayer times unavailable. Retrying..."
 msgstr "Horarios de oración no disponibles. Reintentando..."
 
 #. TRANSLATORS: {} is the prayer name. "1m" is a one-minute abbreviation.
-#: src/timer_controller.rs
+#: src/background.rs
 #, rust-format
 msgid "Iqamah for {} in 1m"
 msgstr "Iqamah de {} en 1 min"
 
 #. TRANSLATORS: {} is the prayer name. The second {} is a minute count with the "m" abbreviation.
-#: src/timer_controller.rs
+#: src/background.rs
 #, rust-format
 msgid "Iqamah for {} in {}m"
 msgstr "Iqamah de {} en {} min"
+
+#. TRANSLATORS: First placeholder is the prayer name; second is the remaining HH:MM:SS time.
+#: src/timer_controller.rs
+#, rust-format
+msgid "Iqamah for {} in {}"
+msgstr "Iqamah de {} en {}"
 
 #. TRANSLATORS: Shown when the next prayer time has arrived, for example Fajr now.
 #: src/timer_controller.rs
@@ -976,6 +1104,55 @@ msgstr "NO"
 # =============================================================================
 # SECTION 5: NOBLE QURAN
 # =============================================================================
+#: src/quran.rs
+msgid "No results"
+msgstr "Sin resultados"
+
+#: src/quran.rs
+msgid "Try a different word or surah name."
+msgstr "Prueba con otra palabra o nombre de sura."
+
+#: src/quran.rs
+msgid "Previous Page"
+msgstr "Página anterior"
+
+#: src/quran.rs
+msgid "Next Page"
+msgstr "Página siguiente"
+
+#: src/quran.rs
+msgid "Remove Bookmark"
+msgstr "Quitar marcador"
+
+#: src/quran.rs
+msgid "Add Bookmark"
+msgstr "Añadir marcador"
+
+#: src/reciter_ui.rs
+#, rust-format
+msgid "Delete {}?"
+msgstr "¿Eliminar {}?"
+
+#: src/reciter_ui.rs
+#, rust-format
+msgid ""
+"{} downloaded verses will be removed. You can download them again later."
+msgstr ""
+"Se eliminarán {} aleyas descargadas. Podrás volver a descargarlas más tarde."
+
+#: src/reciter_ui.rs src/welcome.rs
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: src/reciter_ui.rs
+msgid "Could not delete downloaded verses."
+msgstr "No se pudieron eliminar las aleyas descargadas."
+
+#: src/reciter_ui.rs
+#, rust-format
+msgid "{} / {} verses downloaded; {} failed"
+msgstr "{} / {} aleyas descargadas; {} fallida(s)"
+
 #: src/quran.rs
 msgid "Search surahs"
 msgstr "Buscar suras"
@@ -1047,10 +1224,6 @@ msgstr "Volver"
 #: src/quran.rs
 msgid "Start of Surah"
 msgstr "Inicio de la sura"
-
-#: src/quran.rs
-msgid "Bookmark"
-msgstr "Marcador"
 
 #: src/quran.rs
 msgid "Typography Options"
@@ -1201,6 +1374,14 @@ msgstr "Pausar"
 # SECTION 6: ADKAR
 # =============================================================================
 #: src/adkar.rs
+msgid "Remove from Favorites"
+msgstr "Quitar de favoritos"
+
+#: src/adkar.rs
+msgid "Add to Favorites"
+msgstr "Añadir a favoritos"
+
+#: src/adkar.rs
 msgid "Morning"
 msgstr "Mañana"
 
@@ -1215,9 +1396,43 @@ msgstr "Noche"
 # =============================================================================
 # SECTION 7: SETTINGS
 # =============================================================================
+#: src/audio.rs
+msgid "Recitation unavailable"
+msgstr "Recitación no disponible"
+
+#: src/audio.rs
+msgid "Could not load this verse. Check your connection and try again."
+msgstr ""
+"No se pudo cargar esta aleya. Comprueba tu conexión e inténtalo de nuevo."
+
+#: src/location.rs
+msgid "Invalid coordinates from location service."
+msgstr "Coordenadas no válidas del servicio de ubicación."
+
 #: src/settings_ui.rs
-msgid "⏹ Stop Adhan"
-msgstr "⏹ Detener Adhan"
+msgid "No schedule for today. Refresh now."
+msgstr "No hay horario para hoy. Actualiza ahora."
+
+#. TRANSLATORS: Settings row subtitle. The label appears on GNOME with the AppIndicator extension. "Panel" means the GNOME top bar.
+#: src/settings_ui.rs
+msgid ""
+"Shows the next prayer and time beside the icon on GNOME with the "
+"AppIndicator extension. Takes panel space."
+msgstr ""
+"Muestra la próxima oración y el tiempo restante junto al icono en GNOME con "
+"la extensión AppIndicator. Ocupa espacio en el panel."
+
+#: src/settings_ui.rs
+msgid "Jumua"
+msgstr "Yumu’ah"
+
+#: src/settings_ui.rs src/timer_controller.rs
+msgid "Prayer times unavailable"
+msgstr "Horarios de oración no disponibles"
+
+#: src/settings_ui.rs
+msgid "Refresh the mosque schedule in Settings."
+msgstr "Actualiza el horario de la mezquita en Configuración."
 
 #: src/settings_ui.rs
 msgid "General"
@@ -1285,14 +1500,6 @@ msgstr "Ejecutar Khushu en segundo plano al iniciar sesión."
 msgid "Show Countdown Next to Tray Icon"
 msgstr "Mostrar la cuenta atrás junto al icono de la bandeja del sistema"
 
-#. TRANSLATORS: Settings row subtitle. "Panel" means the GNOME top bar.
-#: src/settings_ui.rs
-msgid ""
-"Shows the next prayer and time beside the icon on GNOME. Takes panel space."
-msgstr ""
-"Muestra la próxima oración y el tiempo restante junto al icono en GNOME. "
-"Ocupa espacio en el panel."
-
 #: src/settings_ui.rs src/welcome.rs
 msgid "Autostart was denied by the system."
 msgstr "El inicio automático fue denegado por el sistema."
@@ -1353,7 +1560,6 @@ msgstr "Buscar ciudad"
 msgid "Search"
 msgstr "Buscar"
 
-#: src/settings_ui.rs
 msgid "City not found. Please try again."
 msgstr "Ciudad no encontrada. Inténtelo de nuevo."
 
@@ -1688,8 +1894,8 @@ msgid "Volume level (0–100%)"
 msgstr "Nivel de volumen (0–100 %)"
 
 #: src/settings_ui.rs
-msgid "▶ Preview Adhan"
-msgstr "▶ Preescuchar Adhan"
+msgid "Preview Adhan"
+msgstr "Previsualizar adhan"
 
 #: src/settings_ui.rs
 msgid "Makkah Adhan"
@@ -1726,7 +1932,7 @@ msgstr "Amanecer"
 #: src/location.rs
 msgid "Location service unavailable. Please check system settings."
 msgstr ""
-"Servicio de ubicación no disponible. Verifique los ajustes del sistema."
+"Servicio de ubicación no disponible. Verifique la configuración del sistema."
 
 #: src/location.rs
 msgid "Location access denied or unavailable."
@@ -1743,7 +1949,8 @@ msgstr "El servicio de ubicación se desconectó inesperadamente."
 #: src/location.rs
 msgid "Location request timed out. Please check your system settings."
 msgstr ""
-"Se agotó el tiempo de espera de ubicación. Verifique los ajustes del sistema."
+"Se agotó el tiempo de espera de ubicación. Verifique la configuración del "
+"sistema."
 
 #: src/location.rs
 msgid "Network error while resolving city."
@@ -1842,18 +2049,16 @@ msgstr "Amiri Quran (predeterminada)"
 msgid "Restore to default"
 msgstr "Restaurar los valores predeterminados"
 
-#: src/settings_ui.rs
 msgid "Used for Arabic content, such as the adkar texts."
 msgstr "Se utiliza para el contenido en árabe, como los textos de los adhkar."
 
-#: src/settings_ui.rs
 msgid ""
 "Must support Uthmani Quran script; otherwise verses may render incorrectly."
 msgstr ""
 "Debe admitir la caligrafía Uthmani del Corán; de lo contrario, los "
 "versículos podrían no mostrarse correctamente."
 
-#: src/audio.rs
+#: src/settings_ui.rs
 msgid "File not usable or unsupported format"
 msgstr "El archivo no se puede utilizar o su formato no es compatible."
 
@@ -1913,7 +2118,7 @@ msgstr "Zonas de latitud alta y polar"
 # =============================================================================
 # SECTION 8: APP UI & SYSTEM ACTIONS
 # =============================================================================
-#: src/background.rs src/settings_ui.rs src/timer_controller.rs
+#: src/audio.rs
 msgid "Open Khushu"
 msgstr "Abrir Khushu"
 
@@ -1929,7 +2134,7 @@ msgstr "Horarios de oración"
 msgid "Toggle Sidebar"
 msgstr "Mostrar/ocultar barra lateral"
 
-#: src/main.rs src/settings_ui.rs src/timer_controller.rs
+#: src/background.rs src/pages.rs src/settings_ui.rs src/timer_controller.rs
 msgid "Stop Adhan"
 msgstr "Detener Adhan"
 
@@ -2006,7 +2211,7 @@ msgstr "Noble Corán"
 
 #: src/nav_ui.rs src/pages.rs
 msgid "Settings"
-msgstr "Ajustes"
+msgstr "Configuración"
 
 #: src/nav_ui.rs src/pages.rs
 msgid "About"
@@ -2048,7 +2253,19 @@ msgstr ""
 # =============================================================================
 # SECTION 9: GENERAL & MISCELLANEOUS
 # =============================================================================
-#: src/i18n.rs src/welcome.rs
+#: src/welcome.rs
+msgid "Autostart Not Enabled"
+msgstr "Inicio automático desactivado"
+
+#: src/welcome.rs
+msgid "Khushu can still be used, but it will not start at login."
+msgstr "Khushu se puede seguir usando, pero no se iniciará al abrir sesión."
+
+#: src/welcome.rs
+msgid "Continue Without Autostart"
+msgstr "Continuar sin inicio automático"
+
+#: src/welcome.rs
 msgid "Welcome to Khushu"
 msgstr "Bienvenido a Khushu"
 
@@ -2066,7 +2283,7 @@ msgstr "Inicio automático"
 
 #: src/welcome.rs
 msgid "Location Settings"
-msgstr "Ajustes de ubicación"
+msgstr "Configuración de ubicación"
 
 #: src/welcome.rs
 msgid "City Name"
@@ -2078,7 +2295,7 @@ msgstr "Estado"
 
 #: src/welcome.rs
 msgid "Enable location services in system settings."
-msgstr "Active los servicios de ubicación en los ajustes del sistema."
+msgstr "Active los servicios de ubicación en la configuración del sistema."
 
 #: src/welcome.rs
 msgid "Detecting..."
@@ -2099,3 +2316,17 @@ msgstr "Continuar"
 #: src/mawaqit.rs
 msgid "Mawaqit fetch failed"
 msgstr "Error al obtener los datos de Mawaqit"
+
+#: src/mawaqit.rs
+msgid "Mawaqit changed its page format. A Khushu update is required."
+msgstr ""
+"El formato de la página de Mawaqit ha cambiado. Se requiere una "
+"actualización de Khushu."
+
+#~ msgid ""
+#~ "Updated packaging and translations: Snap moved to core26 and stock GTK "
+#~ "and libadwaita dialogs now follow the app language"
+#~ msgstr ""
+#~ "Se actualizaron el empaquetado y las traducciones: Snap pasó a core26 y "
+#~ "los diálogos estándar de GTK y libadwaita ahora siguen el idioma de la "
+#~ "aplicación"

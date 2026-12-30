@@ -1,5 +1,5 @@
 Name:           khushu
-Version:        1.3.5
+Version:        1.3.6
 Release:        1%{?dist}
 Summary:        An all-in-one Muslim app for Linux
 
@@ -54,6 +54,17 @@ adaptive UI built with GTK4 and Libadwaita.
 %{_mandir}/man1/khushu.1*
 
 %changelog
+* Wed Dec 30 2026 Djalel Oukid <sniper1720@linuxtechmore.com> - 1.3.6-1
+- Added next-prayer countdowns to the tray tooltip and menu, plus an optional GNOME panel label
+- Updated Connected Mosque to read Mawaqit public prayer pages, with manual and daily refresh, mosque timezone display, preserved locations and timezones when switching sources, and published Iqamah times for Home and tray countdowns
+- Added prayer-only Stop Adhan controls on Home and in the tray, with scoped Stop Adhan actions in Settings and notifications
+- Added Friday Jumu'ah naming, showing Dhuhr as "Jumua" in the prayer list, countdown, tray, and notifications
+- Added bookmark toggles, a "No results" message for Quran search, accurate Juz stop boundaries, and accessible labels across prayer, recitation, Quran, calendar, Adkar, and settings
+- Improved location privacy and setup: Auto location is skipped while Connected Mosque is active, outdated searches are cancelled, and Welcome shows validation errors and Flatpak autostart denial clearly
+- Improved recitation downloads with file validation, timeouts, atomic cache writes, clear failure counts and errors, and delete confirmation
+- Fixed Connected Mosque scheduling across timezones and date boundaries, Iqamah and Adhan alert timing, and font reset descriptions
+- Updated packaging and translations: Snap moved to core26, Arch packaging now depends on libgcc instead of gcc-libs, and stock GTK and libadwaita dialogs now follow the app language
+
 * Fri Oct 16 2026 Djalel Oukid <sniper1720@linuxtechmore.com> - 1.3.5-1
 - Added "Estimated" and "Alternative" labels to Fajr and Isha times when calculated under high-latitude rules
 - Added a latitude-substitution banner when prayer times are calculated at a substituted latitude (High-Latitude & Polar Zones)
@@ -132,7 +143,7 @@ adaptive UI built with GTK4 and Libadwaita.
 
 * Fri Apr 10 2026 Djalel Oukid <sniper1720@linuxtechmore.com> - 1.1.0-1
 - Added a fully offline Noble Quran module featuring Uthmanic text, translations, mushaf-style navigation, diacritic-aware search, saved reading positions, and adjustable typography.
-- Added Mawaqit API integration as an alternative prayer times source.
+- Added Connected Mosque support using Mawaqit public prayer pages as an alternative prayer times source.
 - Added ICU-backed localization for location and timezone labels.
 - Added validated custom IANA timezone editing with cleaner inline feedback.
 - Reorganized Settings into clearer General, Prayer Setup, and Alerts sections.

@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.3.6] — 2026-12-30
+
+### Added
+- **Tray countdown and GNOME panel label**: Tray tooltip and menu show the next prayer countdown; an optional GNOME Shell panel label shows it beside the icon, off by default and requiring the AppIndicator extension (Closes #11)
+- **Connected Mosque Iqamah countdown**: When Connected Mosque is active, use the mosque's published Iqamah times for Home and tray countdowns, showing `Iqamah for <prayer> in HH:MM:SS` on Home
+- **Jumu'ah label**: On Fridays, Dhuhr appears as `Jumua` in the prayer list, countdown, tray, and notifications
+- **Scoped Stop Adhan controls**: Separate prayer, preview, and test Adhan playback; show a prayer-only red Stop Adhan button on Home and a Stop Adhan item at the top of the tray menu while a prayer Adhan plays, including background starts; scope Settings Preview/Test buttons and notification actions to their own playback (Closes #32)
+- **Quran reader controls**: Add bookmark toggle controls with `Add Bookmark` and `Remove Bookmark` labels and a `No results` message when Quran search finds nothing
+- **Accessibility**: Add accessible labels for icon-only controls across prayer, recitation, Quran, calendar, Adkar, and settings, and make favorite buttons toggles with `Add to Favorites` and `Remove from Favorites` labels
+
+### Changed
+- **Connected Mosque**: Reworked to read Mawaqit public mosque pages, including encoded schedule payloads, with manual refresh, daily auto-refresh, mosque timezone display, and preserved per-mode locations and timezones when switching sources
+- **Location and privacy**: Auto location is no longer requested while Connected Mosque is active; changing the language no longer resends stored coordinates in Manual or City mode; superseded searches and location updates are cancelled
+- **Adhan alerts**: Each prayer's adhan is announced at most once per session; prayer and test notifications request urgent priority, keep Stop Adhan when muted, and are withdrawn when playback ends or the app quits; pausing Quran recitation no longer stops an Adhan
+- **Iqamah alerts**: Iqamah countdowns and alerts follow the current prayer, wait for Adhan audio to finish, and use a short grace window after restart
+- **Language and time format**: Runtime language changes update tray and Time Format rows; published mosque times follow Auto, 12-hour, and 24-hour Time Format options; startup locale and translation catalog loading were reworked
+- **Packaging and translations**: Snap moved to core26; Arch packaging now depends on `libgcc` instead of `gcc-libs`; Snap and Flatpak ship merged GTK and libadwaita catalogs so stock dialogs follow the app language
+- **Navigation and configuration**: Sidebar navigation uses native list rows; configuration writes are atomic with restricted permissions and symlink safety
+
+### Fixed
+- **Connected Mosque schedules**: Schedules follow the mosque timezone and date across midnight and New Year; numeric share links resolve through the English or canonical mosque page; the display timezone override no longer shifts published mosque times; missing calendar dates show an unavailable message instead of reusing previous-year or calculated times
+- **Location and Welcome**: Failed lookups show the real error; Welcome validates coordinates, shows city-search errors inline, and handles autostart opt-out and Flatpak denial before setup continues
+- **Quran recitation**: Downloads validate server responses, use request timeouts and atomic cache writes, verify cached files, report real success and failure counts, stop with a clear error when playback cannot load, confirm before deleting downloaded verses, and make End of Juz stop at the correct boundary from any starting verse across surahs
+- **Interface**: Canceling the custom Adhan chooser keeps the previous sound; resetting a font restores its default explanation
+
 ## [1.3.5] — 2026-10-16
 
 ### Added
@@ -211,7 +236,7 @@
 - Added the Noble Quran module — a fully offline reader featuring all 114 surahs with Uthmanic Arabic script (Amiri Quran font), parallel translations in five languages, persistent bookmarks, reading-position memory, full-text search with Arabic diacritics normalization, mushaf-style page navigation, and user-adjustable Arabic/translation font sizes and line spacing
 - Added ICU-backed localization for city, country and timezone labels
 - Added validated custom IANA timezone editing with case-insensitive normalization
-- Added Mawaqit API integration as an alternative prayer times source
+- Added Connected Mosque support using Mawaqit public prayer pages as an alternative prayer times source.
 - Added a stop Adhan button on the main page for quick access when notifications are missed
 - Added Iqamah countdown timer on the prayer times page with per-prayer delay controls in Settings
 - Added comprehensive test suite verifying Arabic language support including Amiri font application, RTL direction, and tray label translations

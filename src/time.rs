@@ -249,7 +249,7 @@ fn wall_clock_to_local(
             // `earlier()` picks the earlier of the two possible instants: the
             // pre-transition offset in a fold and the post-transition offset in a gap.
             // Either way the slot resolves, so a transition day keeps all six prayers.
-            let zoned = zone.to_ambiguous_zoned(civil).earlier().ok()?;
+            let zoned = zone.to_ambiguous_zoned_datetime(civil).earlier().ok()?;
             let timestamp = zoned.timestamp();
             Some(
                 chrono::DateTime::from_timestamp(
@@ -360,7 +360,9 @@ pub fn effective_now(config: &AppConfig) -> DateTime<Local> {
         TimezoneMode::Auto => Local::now(),
         TimezoneMode::Named(timezone_str) => {
             if let Ok(timezone) = jiff::tz::TimeZone::get(&timezone_str) {
-                let in_timezone = jiff::Timestamp::now().to_zoned(timezone).datetime();
+                let in_timezone = jiff::Timestamp::now()
+                    .to_zoned_datetime(timezone)
+                    .datetime();
                 Local
                     .with_ymd_and_hms(
                         in_timezone.year() as i32,
@@ -449,7 +451,7 @@ pub fn apply_timezone_override(config: &AppConfig, schedule: PrayerSchedule) -> 
                 let shift_time = |datetime: DateTime<Local>| -> DateTime<Local> {
                     let timestamp = jiff::Timestamp::from_second(datetime.timestamp())
                         .unwrap_or(jiff::Timestamp::now());
-                    let in_target = timestamp.to_zoned(timezone.clone()).datetime();
+                    let in_target = timestamp.to_zoned_datetime(timezone.clone()).datetime();
                     Local
                         .with_ymd_and_hms(
                             in_target.year() as i32,
@@ -747,7 +749,7 @@ mod tests {
         // The published wall-clock is preserved in the mosque timezone...
         let fajr_wall_clock = jiff::Timestamp::from_second(schedule.fajr.timestamp())
             .unwrap()
-            .to_zoned(moscow.clone())
+            .to_zoned_datetime(moscow.clone())
             .strftime("%H:%M")
             .to_string();
         assert_eq!(fajr_wall_clock, "03:03");
@@ -776,7 +778,7 @@ mod tests {
 
         let offset = jiff::Timestamp::from_second(schedule.dhuhr.timestamp())
             .unwrap()
-            .to_zoned(casablanca)
+            .to_zoned_datetime(casablanca)
             .offset()
             .seconds();
         assert_eq!(
@@ -801,7 +803,7 @@ mod tests {
 
         let fajr = jiff::Timestamp::from_second(schedule.fajr.timestamp())
             .unwrap()
-            .to_zoned(new_york)
+            .to_zoned_datetime(new_york)
             .strftime("%H:%M")
             .to_string();
         assert_eq!(fajr, "01:30");

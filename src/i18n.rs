@@ -30,7 +30,9 @@ fn set_locale_env(language: &str) {
         unsafe { std::env::set_var("LANGUAGE", language) };
     }
 
-    setlocale(LocaleCategory::LcAll, "");
+    unsafe {
+        setlocale(LocaleCategory::LcAll, "");
+    }
 }
 
 pub fn get_locale_dir() -> String {
@@ -356,7 +358,9 @@ mod tests {
                 Some(previous) => unsafe { std::env::set_var("LANGUAGE", previous) },
                 None => unsafe { std::env::remove_var("LANGUAGE") },
             }
-            setlocale(LocaleCategory::LcAll, "");
+            unsafe {
+                setlocale(LocaleCategory::LcAll, "");
+            }
         }
     }
 

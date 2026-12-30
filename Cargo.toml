@@ -5,34 +5,35 @@ authors = ["Djalel Oukid <sniper1720@linuxtechmore.com>"]
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "An all-in-one Muslim app for Linux"
-homepage = "https://github.com/sniper1720/khushu"
 repository = "https://github.com/sniper1720/khushu"
 
 [dependencies]
 chrono = "0.4"
-jiff = { version = "0.2.38", default-features = false, features = ["std", "tz-fat", "perf-inline", "tzdb-bundle-always"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-fat", "perf-inline", "tzdb-bundle-always", "tz-system"] }
 gtk4 = { version = "0.11", features = ["v4_10"] }
 ksni = { version = "0.3.8", features = ["ayatana"] }
 libadwaita = { version = "0.9", features = ["v1_5"] }
-rodio = "0.22"
+rodio = "0.23"
 mawaqit = "0.5"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tokio = { version = "1", features = ["rt", "macros", "rt-multi-thread"] }
-gettext-rs = { version = "0.7", features = ["gettext-system"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+gettext-rs = { version = "0.9", features = ["gettext-system"] }
 reqwest = { version = "0.13", features = ["json", "blocking"] }
 urlencoding = "2.1"
-icu = { version = "2.2", features = ["unstable"] }
-icu_experimental = "0.5.0"
-icu_locale = "2.2.0"
+icu = { version = "2.4", features = ["unstable"] }
+icu_experimental = "0.7.0"
+icu_locale = "2.4.0"
 notify-rust = "4.12"
 hijri_date = "0.5"
 rand = "0.10"
 log = "0.4"
 env_logger = "0.11"
 pangocairo = "0.22"
-ashpd = { version = "0.13", features = ["tokio", "background", "location"] }
+ashpd = { version = "0.14", features = ["tokio", "background", "location"] }
+base64 = "0.23"
 futures-util = "0.3"
+tzf-rs = { version = "2.3.1", default-features = false, features = ["bundled"] }
 
 [profile.dev.package."*"]
 opt-level = 3

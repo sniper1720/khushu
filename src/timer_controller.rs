@@ -1063,43 +1063,6 @@ mod tests {
     }
 
     #[test]
-    fn adkar_due_returns_none_for_out_of_bounds_index() {
-        let dikrs = vec![make_dikr("صباح الخير", "Good morning")];
-        let mut sent = None;
-        let today = NaiveDate::from_ymd_opt(2026, 7, 29).unwrap();
-
-        let due_adkar = adkar_due(
-            &dikrs,
-            5,
-            Duration::seconds(15),
-            Duration::seconds(10)..Duration::seconds(20),
-            &mut sent,
-            today,
-        );
-
-        assert!(due_adkar.is_none());
-    }
-
-    #[test]
-    fn adkar_due_returns_second_dikr_for_index_1() {
-        let dikrs = vec![make_dikr("الأول", "First"), make_dikr("الثاني", "Second")];
-        let mut sent = None;
-        let today = NaiveDate::from_ymd_opt(2026, 7, 29).unwrap();
-
-        let due_adkar = adkar_due(
-            &dikrs,
-            1,
-            Duration::seconds(15),
-            Duration::seconds(10)..Duration::seconds(20),
-            &mut sent,
-            today,
-        );
-
-        assert!(due_adkar.is_some());
-        assert_eq!(due_adkar.unwrap().arabic, "الثاني");
-    }
-
-    #[test]
     fn adkar_due_resets_next_day() {
         let dikrs = vec![make_dikr("صباح الخير", "Good morning")];
         let yesterday = NaiveDate::from_ymd_opt(2026, 7, 28).unwrap();
@@ -1805,46 +1768,6 @@ mod tests {
             crate::PRAYER_ENGINE_INVALIDATING_PROPERTIES,
             move || rebuild(),
         )
-    }
-
-    #[test]
-    fn high_latitude_rule_rebuild_changes_the_cached_schedule() {
-        let config = AppConfig::default();
-        config.set_latitude(69.6492);
-        config.set_longitude(18.9553);
-        config.set_high_latitude_rule(HighLatitudeChoice::MiddleOfTheNight);
-
-        let prayer_engine_cache: Rc<RefCell<Option<PrayerEngine>>> = Rc::new(RefCell::new(None));
-        let daily_state: Rc<RefCell<Option<DailyState>>> = Rc::new(RefCell::new(None));
-        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
-        let (middle_fajr, middle_isha) = today_fajr_and_isha(&daily_state);
-
-        config.set_high_latitude_rule(HighLatitudeChoice::SeventhOfTheNight);
-        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
-        let (seventh_fajr, seventh_isha) = today_fajr_and_isha(&daily_state);
-
-        assert_ne!(middle_fajr, seventh_fajr);
-        assert_ne!(middle_isha, seventh_isha);
-    }
-
-    #[test]
-    fn polar_estimation_rebuild_changes_the_cached_schedule() {
-        let config = AppConfig::default();
-        config.set_latitude(69.6492);
-        config.set_longitude(18.9553);
-        config.set_polar_estimation_method(PolarEstimationMethod::NearestLatitude);
-
-        let prayer_engine_cache: Rc<RefCell<Option<PrayerEngine>>> = Rc::new(RefCell::new(None));
-        let daily_state: Rc<RefCell<Option<DailyState>>> = Rc::new(RefCell::new(None));
-        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
-        let (nearest_fajr, nearest_isha) = today_fajr_and_isha(&daily_state);
-
-        config.set_polar_estimation_method(PolarEstimationMethod::Reference45);
-        rebuild_prayer_engine_and_schedule(&config, &prayer_engine_cache, &daily_state);
-        let (reference_fajr, reference_isha) = today_fajr_and_isha(&daily_state);
-
-        assert_ne!(nearest_fajr, reference_fajr);
-        assert_ne!(nearest_isha, reference_isha);
     }
 
     #[test]

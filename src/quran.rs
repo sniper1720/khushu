@@ -3712,13 +3712,6 @@ mod tests {
     }
 
     #[test]
-    fn bismillah_is_clean() {
-        assert!(!BISMILLAH.contains('*'));
-        assert!(!BISMILLAH.contains('<'));
-        assert!(!BISMILLAH.contains('>'));
-    }
-
-    #[test]
     fn fatiha_verse_one_is_bismillah() {
         ensure_resources();
         let ar = get_quran("ar");

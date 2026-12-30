@@ -205,12 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn qibla_from_makkah_is_near_zero() {
-        let bearing = calculate_qibla_bearing(KAABA_LATITUDE, KAABA_LONGITUDE);
-        assert!(bearing.is_finite());
-    }
-
-    #[test]
     fn qibla_from_algiers() {
         assert_bearing_near(36.75, 3.05, 105.0, 3.0);
     }

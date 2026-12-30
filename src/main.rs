@@ -123,9 +123,9 @@ pub(crate) fn connect_to_properties(
         .collect()
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
     env_logger::init();
+    gtk::disable_setlocale();
 
     let is_sandboxed = is_sandboxed();
 
@@ -140,8 +140,6 @@ async fn main() {
     gtk::gio::resources_register_include!("khushu-resources.gresource")
         .expect("Failed to register embedded resources");
 
-    crate::audio::preload_builtin_audio();
-
     let config = AppConfig::load();
 
     {
@@ -155,16 +153,22 @@ async fn main() {
         }
     }
 
-    crate::i18n::save_original_locale();
-    crate::i18n::update_locale(&config.language());
+    crate::i18n::init_startup_locale(&config.language());
 
     adw::init().expect("Failed to initialize Libadwaita");
+    crate::i18n::bind_startup_domains();
+    crate::i18n::update_locale(&config.language());
+    crate::audio::preload_builtin_audio();
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("Failed to create Tokio runtime");
+    let _runtime_guard = runtime.enter();
 
     if !is_flatpak() {
         crate::autostart::sync(config.autostart());
     }
-
-    crate::i18n::rebind_locale_after_adw_init();
 
     let application = Application::builder()
         .application_id(APP_ID)
@@ -558,7 +562,6 @@ fn show_about_window(parent: &impl IsA<gtk::Widget>) {
         gtk::License::Custom,
         Some(&tr("No translation of Quran can be a hundred percent accurate, nor it can be used as a replacement of the Quran text. We got Quran translations from Tanzil.net and QuranEnc.com websites, we cannot guarantee their authenticity and/or accuracy. Please use them at your own discretion.")),
     );
-
     about.present(Some(parent));
 }
 

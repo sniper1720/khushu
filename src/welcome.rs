@@ -3,7 +3,9 @@ use crate::i18n::tr;
 use crate::location;
 use crate::platform::is_flatpak;
 use adw::prelude::*;
-use adw::{ActionRow, Application, ApplicationWindow, ComboRow, EntryRow, PreferencesGroup};
+use adw::{
+    ActionRow, Application, ApplicationWindow, ComboRow, EntryRow, PreferencesGroup, SpinRow,
+};
 use gtk::{Button, Orientation};
 use gtk4 as gtk;
 use libadwaita as adw;
@@ -169,19 +171,40 @@ where
 
     location_group.add(&mode_row);
 
-    let latitude_row = EntryRow::builder()
+    let latitude_row = SpinRow::builder()
         .title("Latitude")
-        .text(config.latitude().to_string())
+        .adjustment(&gtk::Adjustment::new(
+            config.latitude(),
+            -90.0,
+            90.0,
+            0.01,
+            0.0,
+            0.0,
+        ))
+        .digits(4)
         .build();
-    let longitude_row = EntryRow::builder()
+    let longitude_row = SpinRow::builder()
         .title("Longitude")
-        .text(config.longitude().to_string())
+        .adjustment(&gtk::Adjustment::new(
+            config.longitude(),
+            -180.0,
+            180.0,
+            0.01,
+            0.0,
+            0.0,
+        ))
+        .digits(4)
         .build();
 
     let city_row = EntryRow::builder().title("City Name").build();
     if let Some(city) = config.city_name() {
         city_row.set_text(&city);
     }
+    let city_error_label = gtk::Label::new(None);
+    city_error_label.add_css_class("error");
+    city_error_label.set_wrap(true);
+    city_error_label.set_halign(gtk::Align::Start);
+    city_error_label.set_visible(false);
 
     let auto_status_row = ActionRow::builder()
         .title("Status")
@@ -196,6 +219,7 @@ where
     location_group.add(&latitude_row);
     location_group.add(&longitude_row);
     location_group.add(&city_row);
+    location_group.add(&city_error_label);
     location_group.add(&auto_status_row);
 
     let prayer_group = PreferencesGroup::builder().title("Prayer Setup").build();
@@ -477,6 +501,7 @@ where
     });
 
     let city_row_for_search = city_row.clone();
+    let city_error_for_search = city_error_label.clone();
     let city_search_btn_for_search = city_search_btn.clone();
     let config_for_city_search = config.clone();
     let current_language_for_search = current_language.clone();
@@ -490,24 +515,30 @@ where
 
         city_row_for_search.remove_css_class("error");
         city_row_for_search.remove_css_class("success");
+        city_error_for_search.set_visible(false);
 
         let city_row_for_update = city_row_for_search.clone();
+        let city_error_for_update = city_error_for_search.clone();
         let config_for_city_update = config_for_city_search.clone();
 
         gtk::glib::spawn_future_local(async move {
             let language = current_language_clone_search.borrow().clone();
-            if let Ok((latitude, longitude, name, _detected_timezone)) =
-                location::search_city(&query, &language).await
-            {
-                config_for_city_update.set_latitude(latitude);
-                config_for_city_update.set_longitude(longitude);
-                config_for_city_update.set_city_name(Some(name.clone()));
-                config_for_city_update.set_location_mode(LocationMode::City);
+            match location::search_city(&query, &language).await {
+                Ok((latitude, longitude, name, _detected_timezone)) => {
+                    config_for_city_update.set_latitude(latitude);
+                    config_for_city_update.set_longitude(longitude);
+                    config_for_city_update.set_city_name(Some(name.clone()));
+                    config_for_city_update.set_location_mode(LocationMode::City);
 
-                city_row_for_update.set_text(&location::short_city_with_country(&name));
-                city_row_for_update.add_css_class("success");
-            } else {
-                city_row_for_update.add_css_class("error");
+                    city_row_for_update.set_text(&location::short_city_with_country(&name));
+                    city_row_for_update.add_css_class("success");
+                    city_error_for_update.set_visible(false);
+                }
+                Err(err) => {
+                    city_row_for_update.add_css_class("error");
+                    city_error_for_update.set_label(&tr(&err));
+                    city_error_for_update.set_visible(true);
+                }
             }
         });
     });
@@ -578,16 +609,8 @@ where
         match mode_row.selected() {
             0 => {
                 config_final.set_location_mode(LocationMode::Manual);
-                let latitude = latitude_row
-                    .text()
-                    .parse()
-                    .unwrap_or(config_final.latitude());
-                let longitude = longitude_row
-                    .text()
-                    .parse()
-                    .unwrap_or(config_final.longitude());
-                config_final.set_latitude(latitude);
-                config_final.set_longitude(longitude);
+                config_final.set_latitude(latitude_row.value());
+                config_final.set_longitude(longitude_row.value());
             }
             1 => {
                 config_final.set_location_mode(LocationMode::City);
@@ -614,37 +637,52 @@ where
         };
         config_final.set_theme(theme);
 
-        config_final.set_is_configured(true);
-        config_final.save();
-
         if should_autostart && is_flatpak_runtime {
+            config_final.save();
             let config_for_welcome_continue = config_final.clone();
             let window_ref = window_final.clone();
             let on_done_ref = on_done_rc.clone();
             let window_close_ref = window_final.clone();
             let row_ref = autostart_row_final.clone();
             gtk::glib::spawn_future_local(async move {
-                if let Some(handle) = crate::autostart::sync(true) {
-                    let granted = handle.await.unwrap_or(false);
-                    if granted {
-                        window_close_ref.close();
-                        on_done_ref();
-                    } else {
+                let granted = match crate::autostart::sync(true) {
+                    Some(handle) => handle.await.unwrap_or(false),
+                    None => false,
+                };
+                if granted {
+                    config_for_welcome_continue.set_is_configured(true);
+                    config_for_welcome_continue.save();
+                    window_close_ref.close();
+                    on_done_ref();
+                } else {
+                    config_for_welcome_continue.set_autostart(false);
+                    config_for_welcome_continue.save();
+                    row_ref.set_active(false);
+                    let dialog = adw::AlertDialog::builder()
+                        .heading(tr("Autostart Not Enabled"))
+                        .body(tr(
+                            "Khushu can still be used, but it will not start at login.",
+                        ))
+                        .build();
+                    dialog.add_response("cancel", &tr("Cancel"));
+                    dialog.add_response("continue", &tr("Continue Without Autostart"));
+                    dialog.set_default_response(Some("cancel"));
+                    dialog.set_close_response("cancel");
+                    dialog.set_response_appearance("continue", adw::ResponseAppearance::Suggested);
+                    let response = dialog.choose_future(Some(&window_ref)).await;
+                    if response == "continue" {
                         config_for_welcome_continue.set_autostart(false);
+                        config_for_welcome_continue.set_is_configured(true);
                         config_for_welcome_continue.save();
-                        row_ref.set_active(false);
-                        if let Some(overlay) = crate::settings_ui::find_toast_overlay(&window_ref) {
-                            overlay.add_toast(adw::Toast::new(&tr(
-                                "Autostart was denied by the system.",
-                            )));
-                        }
+                        window_ref.close();
+                        on_done_ref();
                     }
                 }
             });
         } else {
-            if should_autostart {
-                crate::autostart::sync(true);
-            }
+            crate::autostart::sync(should_autostart);
+            config_final.set_is_configured(true);
+            config_final.save();
             window_final.close();
             on_done_rc();
         }

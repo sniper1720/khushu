@@ -181,6 +181,12 @@ pub fn create_calendar_page(config: AppConfig) -> (Box, Rc<dyn Fn()>) {
 
         let state_guard = state_clone.borrow();
         details_frame_clone.set_label(Some(&tr("Date Details")));
+        let previous_month_label = tr("Previous Month");
+        prev_btn_clone.set_tooltip_text(Some(&previous_month_label));
+        prev_btn_clone.update_property(&[gtk::accessible::Property::Label(&previous_month_label)]);
+        let next_month_label = tr("Next Month");
+        next_btn_clone.set_tooltip_text(Some(&next_month_label));
+        next_btn_clone.update_property(&[gtk::accessible::Property::Label(&next_month_label)]);
         update_navigation_buttons(&state_guard, &prev_btn_clone, &next_btn_clone);
 
         // The year is already in the state, so the month label needs no second conversion.

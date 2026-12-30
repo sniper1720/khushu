@@ -191,6 +191,21 @@ struct FontSettingRow {
     reset_btn: Button,
     dialog: gtk::FontDialog,
     default_desc: gtk::pango::FontDescription,
+    default_subtitle_key: Option<&'static str>,
+}
+
+fn apply_font_row_subtitle(
+    row: &adw::ActionRow,
+    family: Option<&str>,
+    default_subtitle_key: Option<&'static str>,
+) {
+    if let Some(family) = family.filter(|family| !family.is_empty()) {
+        row.set_subtitle(family);
+    } else if let Some(key) = default_subtitle_key {
+        row.set_subtitle(&tr(key));
+    } else {
+        row.set_subtitle("");
+    }
 }
 
 fn system_font_description() -> gtk::pango::FontDescription {
@@ -219,7 +234,7 @@ fn set_font_row_state(state: &FontSettingRow, current: Option<&str>) {
 struct FontRowOptions {
     dialog_title: String,
     row_title: String,
-    subtitle: String,
+    default_subtitle_key: Option<&'static str>,
     default_desc: gtk::pango::FontDescription,
     current: Option<String>,
 }
@@ -238,39 +253,45 @@ fn setup_font_setting_row(
     let font_button = gtk::FontDialogButton::new(Some(dialog.clone()));
     font_button.set_level(gtk::FontLevel::Family);
     font_button.set_valign(gtk::Align::Center);
+    let restore_label = tr("Restore to default");
     let reset_btn = Button::builder()
         .icon_name("edit-undo-symbolic")
-        .tooltip_text(tr("Restore to default"))
+        .tooltip_text(restore_label.clone())
         .has_frame(false)
         .valign(gtk::Align::Center)
         .build();
+    reset_btn.update_property(&[gtk::accessible::Property::Label(&restore_label)]);
 
-    let row = adw::ActionRow::builder()
-        .title(options.row_title)
-        .subtitle(options.subtitle)
-        .build();
-    row.set_activatable_widget(Some(&font_button));
-    row.add_suffix(&font_button);
-    row.add_suffix(&reset_btn);
+    let font_row = adw::ActionRow::builder().title(options.row_title).build();
+    font_row.set_activatable_widget(Some(&font_button));
+    font_row.add_suffix(&font_button);
+    font_row.add_suffix(&reset_btn);
 
+    apply_font_row_subtitle(
+        &font_row,
+        options.current.as_deref(),
+        options.default_subtitle_key,
+    );
     let state = FontSettingRow {
-        row: row.clone(),
+        row: font_row.clone(),
         font_button: font_button.clone(),
         reset_btn: reset_btn.clone(),
         dialog: dialog.clone(),
         default_desc: options.default_desc,
+        default_subtitle_key: options.default_subtitle_key,
     };
     set_font_row_state(&state, options.current.as_deref());
-    fonts_group.add(&row);
+    fonts_group.add(&font_row);
 
     let setter: Rc<FontFamilySetter> = Rc::new(apply_family);
     let suppress = Rc::new(Cell::new(false));
 
     let config_for_pick = config.clone();
-    let row_pick = row.clone();
+    let font_row_pick = font_row.clone();
     let reset_pick = reset_btn.clone();
     let setter_pick = setter.clone();
     let suppress_pick = suppress.clone();
+    let default_subtitle_key_pick = options.default_subtitle_key;
     font_button.connect_font_desc_notify(move |button| {
         if suppress_pick.get() {
             return;
@@ -280,7 +301,7 @@ fn setup_font_setting_row(
             setter_pick(&config_for_pick, Some(family.clone()));
             config_for_pick.save();
             crate::apply_font_css(&config_for_pick);
-            row_pick.set_subtitle(&family);
+            apply_font_row_subtitle(&font_row_pick, Some(&family), default_subtitle_key_pick);
             reset_pick.set_sensitive(true);
         }
     });
@@ -291,12 +312,15 @@ fn setup_font_setting_row(
     let setter_reset = setter;
     let default_desc_reset = state.default_desc.clone();
     let suppress_reset = suppress;
+    let font_row_reset = font_row.clone();
+    let default_subtitle_key_reset = state.default_subtitle_key;
     reset_btn.connect_clicked(move |_| {
         suppress_reset.set(true);
         setter_reset(&config_for_reset, None);
         config_for_reset.save();
         crate::apply_font_css(&config_for_reset);
         font_btn_reset.set_font_desc(&default_desc_reset);
+        apply_font_row_subtitle(&font_row_reset, None, default_subtitle_key_reset);
         reset_reset.set_sensitive(false);
         suppress_reset.set(false);
     });
@@ -362,7 +386,6 @@ pub struct SettingsUiParams<'a> {
 
 pub struct SettingsUiContext {
     pub config: AppConfig,
-    pub current_language: Rc<RefCell<String>>,
     pub sync_lock: Rc<std::cell::Cell<bool>>,
 
     pub general_heading: gtk::Label,
@@ -371,6 +394,8 @@ pub struct SettingsUiContext {
     pub language_model: gtk::StringList,
     pub theme_row: ComboRow,
     pub theme_model: gtk::StringList,
+    pub time_format_row: ComboRow,
+    pub time_format_model: gtk::StringList,
     pub autostart_toggle: adw::SwitchRow,
     pub panel_label_toggle: adw::SwitchRow,
 
@@ -742,9 +767,9 @@ pub fn setup_settings_ui<'a>(
     let panel_label_toggle = adw::SwitchRow::builder()
         // TRANSLATORS: Settings row. The label appears on GNOME with the AppIndicator extension.
         .title(tr("Show Countdown Next to Tray Icon"))
-        // TRANSLATORS: Settings row subtitle. "Panel" means the GNOME top bar.
         .subtitle(tr(
-            "Shows the next prayer and time beside the icon on GNOME. Takes panel space.",
+            // TRANSLATORS: Settings row subtitle. The label appears on GNOME with the AppIndicator extension. "Panel" means the GNOME top bar.
+            "Shows the next prayer and time beside the icon on GNOME with the AppIndicator extension. Takes panel space.",
         ))
         .build();
     panel_label_toggle.set_active(config.tray_countdown_label());
@@ -779,7 +804,7 @@ pub fn setup_settings_ui<'a>(
         FontRowOptions {
             dialog_title: tr("Select Interface Font"),
             row_title: tr("UI Font"),
-            subtitle: String::new(),
+            default_subtitle_key: None,
             default_desc: system_desc.clone(),
             current: config.ui_font_family(),
         },
@@ -792,7 +817,7 @@ pub fn setup_settings_ui<'a>(
         FontRowOptions {
             dialog_title: tr("Select Arabic Font"),
             row_title: tr("Arabic Font"),
-            subtitle: tr("Used for Arabic content, such as the adkar texts."),
+            default_subtitle_key: Some("Used for Arabic content, such as the adkar texts."),
             default_desc: system_desc,
             current: config.arabic_font_family(),
         },
@@ -805,7 +830,7 @@ pub fn setup_settings_ui<'a>(
         FontRowOptions {
             dialog_title: tr("Select Quran Font"),
             row_title: tr("Quran Font"),
-            subtitle: tr(
+            default_subtitle_key: Some(
                 "Must support Uthmani Quran script; otherwise verses may render incorrectly.",
             ),
             default_desc: amiri_quran_desc,
@@ -2327,7 +2352,6 @@ pub fn setup_settings_ui<'a>(
 
     let ctx = SettingsUiContext {
         config: config.clone(),
-        current_language: current_language.clone(),
         sync_lock: sync_lock.clone(),
 
         general_heading,
@@ -2336,6 +2360,8 @@ pub fn setup_settings_ui<'a>(
         language_model: language_model.clone(),
         theme_row: theme_row.clone(),
         theme_model: theme_model.clone(),
+        time_format_row: time_format_row.clone(),
+        time_format_model: time_format_model.clone(),
         autostart_toggle,
         panel_label_toggle,
 
@@ -2443,15 +2469,23 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
     ctx.theme_model
         .splice(0, ctx.theme_model.n_items(), &theme_refs);
 
+    ctx.time_format_row.set_title(&tr("Time Format"));
+    ctx.time_format_row.set_subtitle(&tr(
+        "Auto follows the time convention of your selected language.",
+    ));
+    let time_format_items = [tr("Auto"), tr("24-hour"), tr("12-hour")];
+    let time_format_refs: Vec<&str> = time_format_items.iter().map(|item| item.as_str()).collect();
+    ctx.time_format_model
+        .splice(0, ctx.time_format_model.n_items(), &time_format_refs);
+
     ctx.autostart_toggle.set_title(&tr("Start Automatically"));
     ctx.autostart_toggle
         .set_subtitle(&tr("Run Khushu in the background when you log in."));
 
     ctx.panel_label_toggle
         .set_title(&tr("Show Countdown Next to Tray Icon"));
-    ctx.panel_label_toggle.set_subtitle(&tr(
-        "Shows the next prayer and time beside the icon on GNOME. Takes panel space.",
-    ));
+    ctx.panel_label_toggle
+        .set_subtitle(&tr("Shows the next prayer and time beside the icon on GNOME with the AppIndicator extension. Takes panel space."));
 
     ctx.fonts_heading.set_label(&tr("Fonts"));
     ctx.fonts_desc.set_label(&tr(
@@ -2459,24 +2493,41 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
     ));
 
     ctx.ui_font_row.set_title(&tr("UI Font"));
+    let restore_font_label = tr("Restore to default");
     ctx.ui_font_reset
-        .set_tooltip_text(Some(&tr("Restore to default")));
+        .set_tooltip_text(Some(&restore_font_label));
+    ctx.ui_font_reset
+        .update_property(&[gtk::accessible::Property::Label(&restore_font_label)]);
     ctx.ui_font_dialog.set_title(&tr("Select Interface Font"));
+    apply_font_row_subtitle(
+        &ctx.ui_font_row,
+        app_config.ui_font_family().as_deref(),
+        None,
+    );
 
     ctx.arabic_font_row.set_title(&tr("Arabic Font"));
     ctx.arabic_font_reset
-        .set_tooltip_text(Some(&tr("Restore to default")));
+        .set_tooltip_text(Some(&restore_font_label));
+    ctx.arabic_font_reset
+        .update_property(&[gtk::accessible::Property::Label(&restore_font_label)]);
     ctx.arabic_font_dialog.set_title(&tr("Select Arabic Font"));
-    ctx.arabic_font_row
-        .set_subtitle(&tr("Used for Arabic content, such as the adkar texts."));
+    apply_font_row_subtitle(
+        &ctx.arabic_font_row,
+        app_config.arabic_font_family().as_deref(),
+        Some("Used for Arabic content, such as the adkar texts."),
+    );
 
     ctx.quran_font_row.set_title(&tr("Quran Font"));
     ctx.quran_font_reset
-        .set_tooltip_text(Some(&tr("Restore to default")));
+        .set_tooltip_text(Some(&restore_font_label));
+    ctx.quran_font_reset
+        .update_property(&[gtk::accessible::Property::Label(&restore_font_label)]);
     ctx.quran_font_dialog.set_title(&tr("Select Quran Font"));
-    ctx.quran_font_row.set_subtitle(&tr(
-        "Must support Uthmani Quran script; otherwise verses may render incorrectly.",
-    ));
+    apply_font_row_subtitle(
+        &ctx.quran_font_row,
+        app_config.quran_font_family().as_deref(),
+        Some("Must support Uthmani Quran script; otherwise verses may render incorrectly."),
+    );
 
     ctx.prayer_setup_heading.set_label(&tr("Prayer Setup"));
     ctx.prayer_setup_desc.set_label(&tr("Set your location, prayer times source, timezone, calculation methods, and Iqamah delays for each prayer."));
@@ -2506,14 +2557,6 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
     ctx.city_row.set_title(&tr("City Search"));
     ctx.city_button.set_label(&tr("Search"));
 
-    let city_row_for_geocode = ctx.city_row.clone();
-    let auto_row_for_geocode = ctx.auto_row.clone();
-    let current_language_for_geocode = ctx.current_language.clone();
-    let loc_mode = app_config.location_mode();
-    let latitude_for_geocode = app_config.latitude();
-    let longitude_for_geocode = app_config.longitude();
-    let language_for_geocode = language.to_string();
-
     if app_config.location_mode() == crate::config::LocationMode::City
         && let Some(text) =
             location::display_city_label(app_config.city_name().as_deref(), language)
@@ -2529,31 +2572,6 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
     {
         ctx.auto_row
             .set_subtitle(&location::short_city_with_country(name));
-    }
-
-    if matches!(
-        loc_mode,
-        crate::config::LocationMode::City | crate::config::LocationMode::Auto
-    ) && app_config.mawaqit_cache().is_none()
-    {
-        gtk::glib::spawn_future_local(async move {
-            if let Ok(name) = crate::location::resolve_city_name(
-                latitude_for_geocode,
-                longitude_for_geocode,
-                &language_for_geocode,
-            )
-            .await
-                && crate::i18n::resolved_locale(&current_language_for_geocode.borrow())
-                    == language_for_geocode
-            {
-                let short = crate::location::short_city_with_country(&name);
-                if loc_mode == crate::config::LocationMode::City {
-                    city_row_for_geocode.set_text(&short);
-                } else {
-                    auto_row_for_geocode.set_subtitle(&short);
-                }
-            }
-        });
     }
 
     let source_items = [tr("Calculated (Offline)"), tr("Connected Mosque (URL)")];
@@ -2977,10 +2995,6 @@ mod tests {
             status_label(Some(PrayerTimeStatus::Alternative)),
             Some("Alternative")
         );
-    }
-
-    #[test]
-    fn status_label_is_none_for_actual_and_absent() {
         assert_eq!(status_label(Some(PrayerTimeStatus::Actual)), None);
         assert_eq!(status_label(None), None);
     }

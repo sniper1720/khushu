@@ -1,13 +1,39 @@
-use gettextrs::{LocaleCategory, bind_textdomain_codeset, bindtextdomain, dgettext, setlocale};
-use std::sync::{Mutex, OnceLock, RwLock};
+use gettextrs::{LocaleCategory, bind_textdomain_codeset, bindtextdomain, setlocale};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, OnceLock, RwLock};
 
-static ORIGINAL_LANGUAGE: OnceLock<String> = OnceLock::new();
-static CURRENT_APP_LOCALE: OnceLock<RwLock<String>> = OnceLock::new();
+const MAX_CATALOG_BYTES: u64 = 4 * 1024 * 1024;
 
-static LOCALE_MODIFY: Mutex<()> = Mutex::new(());
+#[derive(Default)]
+struct TranslationCatalog {
+    khushu: HashMap<String, String>,
+    libadwaita: HashMap<String, String>,
+    gtk40: HashMap<String, String>,
+}
 
-pub fn save_original_locale() {
-    ORIGINAL_LANGUAGE.get_or_init(|| std::env::var("LANGUAGE").unwrap_or_default());
+static TRANSLATION_CATALOG: OnceLock<RwLock<Arc<TranslationCatalog>>> = OnceLock::new();
+static STARTUP_LANGUAGE: OnceLock<String> = OnceLock::new();
+
+/// Sets the C locale for GTK and libadwaita once, before threads or GTK start.
+pub fn init_startup_locale(language: &str) {
+    let resolved = resolved_locale(language);
+    if language != "auto" && !language.is_empty() {
+        // SAFETY: main calls this once before the Tokio runtime, audio, notification, or GTK threads exist.
+        unsafe { std::env::set_var("LANGUAGE", language) };
+    }
+    // SAFETY: single-threaded startup, and gtk::disable_setlocale keeps GTK from replacing the C locale later.
+    unsafe {
+        setlocale(LocaleCategory::LcAll, "");
+    }
+    STARTUP_LANGUAGE.get_or_init(|| resolved);
+}
+
+/// Binds the C gettext domains after libadwaita init, before the application runtime starts.
+pub fn bind_startup_domains() {
+    let language = STARTUP_LANGUAGE.get().map(String::as_str).unwrap_or("en");
+    bind_domains(language);
 }
 
 fn bind_domains(language: &str) {
@@ -16,23 +42,6 @@ fn bind_domains(language: &str) {
     let _ = bindtextdomain(pkg, &locale_dir);
     let _ = bind_textdomain_codeset(pkg, "UTF-8");
     bind_library_domains(&locale_dir, language);
-}
-
-fn set_locale_env(language: &str) {
-    let _guard = LOCALE_MODIFY.lock().expect("LOCALE_MODIFY poisoned");
-
-    if language == "auto" || language.is_empty() {
-        match ORIGINAL_LANGUAGE.get() {
-            Some(orig) if !orig.is_empty() => unsafe { std::env::set_var("LANGUAGE", orig) },
-            _ => unsafe { std::env::remove_var("LANGUAGE") },
-        }
-    } else {
-        unsafe { std::env::set_var("LANGUAGE", language) };
-    }
-
-    unsafe {
-        setlocale(LocaleCategory::LcAll, "");
-    }
 }
 
 pub fn get_locale_dir() -> String {
@@ -59,18 +68,6 @@ pub fn get_locale_dir() -> String {
     }
 
     "./po".to_string()
-}
-
-fn current_language_hint() -> String {
-    if let Some(lock) = CURRENT_APP_LOCALE.get()
-        && let Ok(current) = lock.read()
-        && !current.is_empty()
-        && current.as_str() != "auto"
-    {
-        return current.clone();
-    }
-
-    detect_system_locale()
 }
 
 fn locale_candidates(language: &str) -> Vec<String> {
@@ -106,13 +103,7 @@ fn locale_candidates(language: &str) -> Vec<String> {
 }
 
 fn domain_catalog_exists(locale_dir: &str, language: &str, domain: &str) -> bool {
-    for candidate in locale_candidates(language) {
-        let mo_path = format!("{}/{}/LC_MESSAGES/{}.mo", locale_dir, candidate, domain);
-        if std::path::Path::new(&mo_path).exists() {
-            return true;
-        }
-    }
-    false
+    catalog_path(locale_dir, language, domain).is_some()
 }
 
 fn library_locale_dir_for_domain(domain: &str, language: &str, locale_dir: &str) -> String {
@@ -143,6 +134,140 @@ fn library_locale_dir_for_domain(domain: &str, language: &str, locale_dir: &str)
         .unwrap_or_else(|| locale_dir.to_string())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MoEndian {
+    Little,
+    Big,
+}
+
+const MO_MAGIC_LITTLE: [u8; 4] = 0x950412de_u32.to_le_bytes();
+const MO_MAGIC_BIG: [u8; 4] = 0x950412de_u32.to_be_bytes();
+
+fn translation_catalog_lock() -> &'static RwLock<Arc<TranslationCatalog>> {
+    TRANSLATION_CATALOG.get_or_init(|| RwLock::new(Arc::new(TranslationCatalog::default())))
+}
+
+fn current_translation_catalog() -> Arc<TranslationCatalog> {
+    translation_catalog_lock()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+fn catalog_path(locale_dir: &str, language: &str, domain: &str) -> Option<String> {
+    for candidate in locale_candidates(language) {
+        if candidate.is_empty()
+            || !candidate.chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, '_' | '-')
+            })
+        {
+            continue;
+        }
+        let path = format!("{locale_dir}/{candidate}/LC_MESSAGES/{domain}.mo");
+        if Path::new(&path).is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn load_domain_catalog(domain: &str, language: &str, locale_dir: &str) -> HashMap<String, String> {
+    let domain_dir = if domain == "khushu" {
+        locale_dir.to_string()
+    } else {
+        library_locale_dir_for_domain(domain, language, locale_dir)
+    };
+    let Some(path) = catalog_path(&domain_dir, language, domain) else {
+        return HashMap::new();
+    };
+    match fs::metadata(&path) {
+        Ok(metadata) if metadata.is_file() && metadata.len() <= MAX_CATALOG_BYTES => {}
+        _ => {
+            log::warn!("Skipping invalid translation catalog: {path}");
+            return HashMap::new();
+        }
+    }
+    match fs::read(&path) {
+        Ok(bytes) => parse_mo_catalog(&bytes),
+        Err(error) => {
+            log::warn!("Failed to read translation catalog {path}: {error}");
+            HashMap::new()
+        }
+    }
+}
+
+fn load_translation_catalog(language: &str) -> TranslationCatalog {
+    let locale_dir = get_locale_dir();
+    TranslationCatalog {
+        khushu: load_domain_catalog("khushu", language, &locale_dir),
+        libadwaita: load_domain_catalog("libadwaita", language, &locale_dir),
+        gtk40: load_domain_catalog("gtk40", language, &locale_dir),
+    }
+}
+
+fn parse_mo_catalog(bytes: &[u8]) -> HashMap<String, String> {
+    try_parse_mo_catalog(bytes).unwrap_or_default()
+}
+
+fn try_parse_mo_catalog(bytes: &[u8]) -> Option<HashMap<String, String>> {
+    if bytes.len() < 28 {
+        return None;
+    }
+    let endian = match &bytes[..4] {
+        magic if magic == MO_MAGIC_LITTLE => MoEndian::Little,
+        magic if magic == MO_MAGIC_BIG => MoEndian::Big,
+        _ => return None,
+    };
+    let string_count = usize::try_from(read_mo_u32(bytes, 8, endian)?).ok()?;
+    let original_table_offset = usize::try_from(read_mo_u32(bytes, 12, endian)?).ok()?;
+    let translation_table_offset = usize::try_from(read_mo_u32(bytes, 16, endian)?).ok()?;
+    let table_bytes = string_count.checked_mul(8)?;
+    let original_table =
+        bytes.get(original_table_offset..original_table_offset.checked_add(table_bytes)?)?;
+    let translation_table =
+        bytes.get(translation_table_offset..translation_table_offset.checked_add(table_bytes)?)?;
+
+    let mut catalog = HashMap::new();
+    for index in 0..string_count {
+        let original = mo_table_string(bytes, original_table, index, endian)?;
+        let translation = mo_table_string(bytes, translation_table, index, endian)?;
+        // Plain tr() has no context or plural support, so skip those entries.
+        if original.is_empty()
+            || original.contains('\u{4}')
+            || original.contains('\0')
+            || translation.is_empty()
+            || translation.contains('\0')
+            || translation == original
+        {
+            continue;
+        }
+        catalog.insert(original.to_string(), translation.to_string());
+    }
+    Some(catalog)
+}
+
+fn read_mo_u32(bytes: &[u8], offset: usize, endian: MoEndian) -> Option<u32> {
+    let end = offset.checked_add(4)?;
+    let raw: [u8; 4] = bytes.get(offset..end)?.try_into().ok()?;
+    Some(match endian {
+        MoEndian::Little => u32::from_le_bytes(raw),
+        MoEndian::Big => u32::from_be_bytes(raw),
+    })
+}
+
+fn mo_table_string<'a>(
+    bytes: &'a [u8],
+    table: &[u8],
+    index: usize,
+    endian: MoEndian,
+) -> Option<&'a str> {
+    let entry_offset = index.checked_mul(8)?;
+    let length = usize::try_from(read_mo_u32(table, entry_offset, endian)?).ok()?;
+    let offset = usize::try_from(read_mo_u32(table, entry_offset + 4, endian)?).ok()?;
+    let end = offset.checked_add(length)?;
+    std::str::from_utf8(bytes.get(offset..end)?).ok()
+}
+
 fn bind_library_domains(locale_dir: &str, language: &str) {
     let gtk_dir = library_locale_dir_for_domain("gtk40", language, locale_dir);
     let _ = bindtextdomain("gtk40", &gtk_dir);
@@ -153,18 +278,28 @@ fn bind_library_domains(locale_dir: &str, language: &str) {
     let _ = bind_textdomain_codeset("libadwaita", "UTF-8");
 }
 
-pub fn detect_system_locale() -> String {
-    std::env::var("LC_ALL")
-        .ok()
-        .filter(|locale| !locale.is_empty() && locale != "C" && locale != "POSIX")
-        .map(|locale| locale.split('.').next().unwrap_or("en").to_string())
-        .or_else(|| {
-            std::env::var("LANG")
-                .ok()
-                .filter(|locale| !locale.is_empty() && locale != "C" && locale != "POSIX")
-                .map(|locale| locale.split('.').next().unwrap_or("en").to_string())
+fn parse_preferred_locale(value: &str) -> Option<String> {
+    value
+        .split(':')
+        .find(|item| !item.is_empty() && *item != "C" && *item != "POSIX")
+        .map(|preferred_locale| {
+            preferred_locale
+                .split('.')
+                .next()
+                .unwrap_or("en")
+                .to_string()
         })
-        .unwrap_or_else(|| "en".to_string())
+}
+
+pub fn detect_system_locale() -> String {
+    for variable in ["LANGUAGE", "LC_ALL", "LANG"] {
+        if let Ok(variable_value) = std::env::var(variable)
+            && let Some(locale) = parse_preferred_locale(&variable_value)
+        {
+            return locale;
+        }
+    }
+    "en".to_string()
 }
 
 pub(crate) const SUPPORTED_LANGUAGES: [&str; 6] = ["ar", "en", "fr", "es", "tr", "id"];
@@ -263,60 +398,29 @@ pub fn is_arabic(language: &str) -> bool {
 }
 
 pub fn update_locale(language: &str) {
-    if language == "auto" || language.is_empty() {
-        set_locale_env(language);
-        let system_lang = detect_system_locale();
-        update_locale_internal(&system_lang);
-    } else {
-        set_locale_env(language);
-        update_locale_internal(language);
-    }
-}
-
-fn update_locale_internal(language: &str) {
-    CURRENT_APP_LOCALE.get_or_init(|| RwLock::new(language.to_string()));
-
-    bind_domains(language);
-
-    if let Some(lock) = CURRENT_APP_LOCALE.get()
-        && let Ok(mut current_locale) = lock.write()
-    {
-        *current_locale = language.to_string();
-    }
-
+    let loaded_catalog = load_translation_catalog(&resolved_locale(language));
+    let mut catalog_guard = translation_catalog_lock()
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *catalog_guard = Arc::new(loaded_catalog);
+    drop(catalog_guard);
     crate::background::update_tray_labels();
 }
 
-pub fn rebind_locale_after_adw_init() {
-    let hint = current_language_hint();
-    set_locale_env(&hint);
-    bind_domains(&hint);
-}
-
 pub fn tr(key: &str) -> String {
+    let catalog = current_translation_catalog();
+    if let Some(translated) = catalog.khushu.get(key) {
+        return translated.clone();
+    }
     if key == "translator-credits" {
-        let translated = dgettext("khushu", key);
-        if translated != key && !translated.is_empty() {
-            return translated;
-        }
         return "Djalel Oukid".to_string();
     }
-
-    let translated = dgettext("khushu", key);
-    if translated != key && !translated.is_empty() {
-        return translated;
+    if let Some(translated) = catalog.libadwaita.get(key) {
+        return translated.clone();
     }
-
-    let adw = dgettext("libadwaita", key);
-    if adw != key && !adw.is_empty() {
-        return adw;
+    if let Some(translated) = catalog.gtk40.get(key) {
+        return translated.clone();
     }
-
-    let gtk = dgettext("gtk40", key);
-    if gtk != key && !gtk.is_empty() {
-        return gtk;
-    }
-
     key.to_string()
 }
 
@@ -333,79 +437,110 @@ pub(crate) fn tr_with_args(key: &str, args: &[&str]) -> String {
 mod tests {
     use super::*;
 
-    // Restores the process-wide locale a test switched, including when the test panics.
-    //
-    // `libtest` runs tests as threads inside one process, and both the `LANGUAGE`
-    // variable and the C locale installed by `setlocale` are shared by all of them,
-    // so a locale left switched would leak into whichever test runs next.
-    struct LanguageGuard {
-        previous_language: Option<String>,
-    }
-
-    impl LanguageGuard {
-        fn capture() -> Self {
-            Self {
-                previous_language: std::env::var("LANGUAGE").ok(),
+    fn build_mo(entries: &[(&str, &str)], endian: MoEndian) -> Vec<u8> {
+        let string_count = entries.len() as u32;
+        let original_table_offset = 28_u32;
+        let translation_table_offset = original_table_offset + string_count * 8;
+        let strings_offset = translation_table_offset + string_count * 8;
+        let mut strings = Vec::new();
+        let mut original_table = Vec::new();
+        let mut translation_table = Vec::new();
+        for (original, translation) in entries {
+            let original_offset = strings_offset + strings.len() as u32;
+            strings.extend_from_slice(original.as_bytes());
+            let translation_offset = strings_offset + strings.len() as u32;
+            strings.extend_from_slice(translation.as_bytes());
+            match endian {
+                MoEndian::Little => {
+                    original_table.extend_from_slice(&(original.len() as u32).to_le_bytes());
+                    original_table.extend_from_slice(&original_offset.to_le_bytes());
+                    translation_table.extend_from_slice(&(translation.len() as u32).to_le_bytes());
+                    translation_table.extend_from_slice(&translation_offset.to_le_bytes());
+                }
+                MoEndian::Big => {
+                    original_table.extend_from_slice(&(original.len() as u32).to_be_bytes());
+                    original_table.extend_from_slice(&original_offset.to_be_bytes());
+                    translation_table.extend_from_slice(&(translation.len() as u32).to_be_bytes());
+                    translation_table.extend_from_slice(&translation_offset.to_be_bytes());
+                }
             }
         }
+        let mut bytes = Vec::new();
+        let push_u32 = |bytes: &mut Vec<u8>, encoded_value: u32| match endian {
+            MoEndian::Little => bytes.extend_from_slice(&encoded_value.to_le_bytes()),
+            MoEndian::Big => bytes.extend_from_slice(&encoded_value.to_be_bytes()),
+        };
+        push_u32(&mut bytes, 0x950412de);
+        push_u32(&mut bytes, 0);
+        push_u32(&mut bytes, string_count);
+        push_u32(&mut bytes, original_table_offset);
+        push_u32(&mut bytes, translation_table_offset);
+        push_u32(&mut bytes, 0);
+        push_u32(&mut bytes, 0);
+        bytes.extend_from_slice(&original_table);
+        bytes.extend_from_slice(&translation_table);
+        bytes.extend_from_slice(&strings);
+        bytes
     }
 
-    impl Drop for LanguageGuard {
-        fn drop(&mut self) {
-            // Deliberately does not take LOCALE_MODIFY: this runs while unwinding, and
-            // re-locking a possibly poisoned mutex here would turn one failure into an abort.
-            match &self.previous_language {
-                Some(previous) => unsafe { std::env::set_var("LANGUAGE", previous) },
-                None => unsafe { std::env::remove_var("LANGUAGE") },
-            }
-            unsafe {
-                setlocale(LocaleCategory::LcAll, "");
-            }
+    #[test]
+    fn real_catalogs_translate_the_welcome_string() {
+        let locale_dir = get_locale_dir();
+        assert!(
+            Path::new(&locale_dir).exists(),
+            "MO files must exist at {locale_dir}: build with `cargo build` first"
+        );
+
+        let fr = load_translation_catalog("fr");
+        let ar = load_translation_catalog("ar");
+        let fr_welcome = fr
+            .khushu
+            .get("Welcome to Khushu")
+            .expect("French catalog entry");
+        let ar_welcome = ar
+            .khushu
+            .get("Welcome to Khushu")
+            .expect("Arabic catalog entry");
+
+        assert_ne!(fr_welcome, "Welcome to Khushu");
+        assert_ne!(ar_welcome, "Welcome to Khushu");
+        assert_ne!(fr_welcome, ar_welcome);
+    }
+
+    #[test]
+    fn mo_catalog_parser_reads_valid_entries_in_both_byte_orders() {
+        let entries = [
+            ("", "Project-Id-Version: Khushu\\n"),
+            ("Hello", "Bonjour"),
+            ("Same", "Same"),
+            ("Empty", ""),
+            ("context\u{4}Hello", "Contexte"),
+            ("plural\0id", "Pluriel"),
+        ];
+        for endian in [MoEndian::Little, MoEndian::Big] {
+            let parsed = parse_mo_catalog(&build_mo(&entries, endian));
+            assert_eq!(parsed.len(), 1);
+            assert_eq!(parsed.get("Hello").map(String::as_str), Some("Bonjour"));
         }
     }
 
     #[test]
-    fn test_native_locale_switching() {
-        let _locale = LanguageGuard::capture();
-        let locale_dir = get_locale_dir();
-        assert!(
-            std::path::Path::new(&locale_dir).exists(),
-            "MO files must exist at {locale_dir}: build with `cargo build` first"
-        );
+    fn mo_catalog_parser_rejects_malformed_files_without_panicking() {
+        assert!(parse_mo_catalog(&[]).is_empty());
+        assert!(parse_mo_catalog(b"not a mo file").is_empty());
 
-        let _ = bindtextdomain("khushu", &locale_dir);
-        let _ = bind_textdomain_codeset("khushu", "UTF-8");
+        let valid_mo = build_mo(&[("Hello", "Bonjour")], MoEndian::Little);
+        let mut truncated_mo = valid_mo.clone();
+        truncated_mo.truncate(valid_mo.len() - 1);
+        assert!(parse_mo_catalog(&truncated_mo).is_empty());
 
-        set_locale_env("fr");
-        let fr = dgettext("khushu", "Welcome to Khushu");
-        assert_ne!(
-            fr, "Welcome to Khushu",
-            "dgettext should return French under LANGUAGE=fr, got: {fr}"
-        );
-        println!("LANGUAGE=fr → {fr}");
+        let mut bad_table_offset_mo = valid_mo.clone();
+        bad_table_offset_mo[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(parse_mo_catalog(&bad_table_offset_mo).is_empty());
 
-        set_locale_env("ar");
-        let ar = dgettext("khushu", "Welcome to Khushu");
-        assert_ne!(
-            ar, "Welcome to Khushu",
-            "dgettext should return Arabic under LANGUAGE=ar, got: {ar}"
-        );
-        println!("LANGUAGE=ar → {ar}");
-
-        assert_ne!(
-            fr, ar,
-            "French ({fr}) and Arabic ({ar}) must differ: gettext caching bug!"
-        );
-
-        set_locale_env("fr");
-        let fr2 = dgettext("khushu", "Welcome to Khushu");
-        assert_eq!(
-            fr, fr2,
-            "Switching back to French should return the same string: {fr} vs {fr2}"
-        );
-        println!("LANGUAGE=fr (again) → {fr2}");
-
-        println!("NATIVE LOCALE SWITCHING: OK (fr ≠ ar, consistent on round-trip)");
+        let mut huge_count_mo = valid_mo;
+        huge_count_mo[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(parse_mo_catalog(&huge_count_mo).is_empty());
     }
 
     #[test]
@@ -425,6 +560,42 @@ mod tests {
             ["ar", "en", "fr", "es", "tr", "id"].contains(&auto.as_str()),
             "auto must resolve to a supported code, got: {auto}"
         );
+    }
+
+    #[test]
+    fn preferred_locale_uses_first_non_c_entry() {
+        assert_eq!(
+            parse_preferred_locale("fr_FR.UTF-8:en_US"),
+            Some("fr_FR".to_string())
+        );
+        assert_eq!(
+            parse_preferred_locale("C:POSIX:ar_SA.UTF-8"),
+            Some("ar_SA".to_string())
+        );
+        assert_eq!(parse_preferred_locale("C"), None);
+        assert_eq!(parse_preferred_locale(""), None);
+    }
+
+    #[test]
+    fn catalog_path_rejects_path_components() {
+        let root = std::env::temp_dir().join(format!("khushu-catalog-path-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for relative in [
+            "fr/LC_MESSAGES",
+            "fr/evil/LC_MESSAGES",
+            "fr evil/LC_MESSAGES",
+        ] {
+            let directory = root.join(relative);
+            fs::create_dir_all(&directory).expect("catalog test directory");
+            fs::write(directory.join("khushu.mo"), b"").expect("catalog test file");
+        }
+        let locale_dir = root.to_str().expect("temp path is UTF-8");
+
+        assert!(catalog_path(locale_dir, "fr", "khushu").is_some());
+        assert!(catalog_path(locale_dir, "fr/evil", "khushu").is_none());
+        assert!(catalog_path(locale_dir, "fr evil", "khushu").is_none());
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

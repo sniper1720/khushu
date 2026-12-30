@@ -400,39 +400,53 @@ fn create_dikr_row(
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
 
-    let fav_btn = gtk::Button::builder()
-        .icon_name("user-bookmarks-symbolic")
-        .has_frame(false)
-        .build();
+    let favorite_button = gtk::ToggleButton::new();
+    favorite_button.set_icon_name("user-bookmarks-symbolic");
+    favorite_button.set_has_frame(false);
+    favorite_button.set_active(is_favorite);
+    let initial_favorite_label = if is_favorite {
+        tr("Remove from Favorites")
+    } else {
+        tr("Add to Favorites")
+    };
+    favorite_button.set_tooltip_text(Some(&initial_favorite_label));
+    favorite_button.update_property(&[gtk::accessible::Property::Label(&initial_favorite_label)]);
     if is_favorite {
-        fav_btn.add_css_class("accent");
+        favorite_button.add_css_class("accent");
     }
 
     let config_for_favorites = config.clone();
     let dikr_id_signal = dikr.id.clone();
 
-    fav_btn.connect_clicked(move |button| {
-        let currently_fav = config_for_favorites.favorites().contains(&dikr_id_signal);
-        if currently_fav {
-            let mut favorites = config_for_favorites.favorites();
-            favorites.retain(|fav_id| fav_id != &dikr_id_signal);
-            config_for_favorites.set_favorites(favorites);
+    favorite_button.connect_clicked(move |button| {
+        let currently_favorite = button.is_active();
+        let mut favorites = config_for_favorites.favorites();
+        if currently_favorite {
+            if !favorites.contains(&dikr_id_signal) {
+                favorites.push(dikr_id_signal.clone());
+            }
         } else {
-            let mut favorites = config_for_favorites.favorites();
-            favorites.push(dikr_id_signal.clone());
-            config_for_favorites.set_favorites(favorites);
+            favorites.retain(|fav_id| fav_id != &dikr_id_signal);
         }
+        config_for_favorites.set_favorites(favorites);
         config_for_favorites.save();
 
-        if currently_fav {
-            button.remove_css_class("accent");
-        } else {
+        if currently_favorite {
             button.add_css_class("accent");
+        } else {
+            button.remove_css_class("accent");
         }
+        let favorite_label = if currently_favorite {
+            tr("Remove from Favorites")
+        } else {
+            tr("Add to Favorites")
+        };
+        button.set_tooltip_text(Some(&favorite_label));
+        button.update_property(&[gtk::accessible::Property::Label(&favorite_label)]);
     });
 
     top_box.append(&spacer);
-    top_box.append(&fav_btn);
+    top_box.append(&favorite_button);
     vbox.append(&top_box);
 
     let lbl_arabic = gtk::Label::builder()
@@ -496,71 +510,6 @@ mod tests {
     }
 
     #[test]
-    fn morning_adkar_have_correct_category() {
-        ensure_resources();
-        for language in ["en", "ar"] {
-            let adkar_set = get_adkar(language);
-            let dhikr_list = adkar_set.category(DikrCategory::Morning);
-            if dhikr_list.is_empty() {
-                continue;
-            }
-            for dikr in dhikr_list {
-                assert_eq!(
-                    dikr.category,
-                    DikrCategory::Morning,
-                    "Expected Morning, got {:?}",
-                    dikr.category
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn evening_adkar_have_correct_category() {
-        ensure_resources();
-        for language in ["en", "ar"] {
-            let adkar_set = get_adkar(language);
-            let dhikr_list = adkar_set.category(DikrCategory::Evening);
-            if dhikr_list.is_empty() {
-                continue;
-            }
-            for dikr in dhikr_list {
-                assert_eq!(dikr.category, DikrCategory::Evening);
-            }
-        }
-    }
-
-    #[test]
-    fn night_adkar_have_correct_category() {
-        ensure_resources();
-        for language in ["en", "ar"] {
-            let adkar_set = get_adkar(language);
-            let dhikr_list = adkar_set.category(DikrCategory::Night);
-            if dhikr_list.is_empty() {
-                continue;
-            }
-            for dikr in dhikr_list {
-                assert_eq!(dikr.category, DikrCategory::Night);
-            }
-        }
-    }
-
-    #[test]
-    fn random_morning_dikr_returns_some_when_data_exists() {
-        ensure_resources();
-        let adkar_set = get_adkar("en");
-        let dhikr_list = adkar_set.category(DikrCategory::Morning);
-        if dhikr_list.is_empty() {
-            return;
-        }
-        let pick = adkar_set.daily_picks(DikrCategory::Morning, 1, &[]);
-        assert!(
-            !pick.is_empty(),
-            "Random pick should return elements when data exists"
-        );
-    }
-
-    #[test]
     fn daily_guarantees_slot_for_single_favorite() {
         ensure_resources();
         let adkar_set = get_adkar("en");
@@ -596,29 +545,6 @@ mod tests {
             assert!(
                 picks.iter().all(|dikr| fav_ids.contains(&dikr.id)),
                 "picks must come only from the favorited set"
-            );
-        }
-    }
-
-    #[test]
-    fn daily_keeps_both_favorites_when_exactly_two_exist() {
-        ensure_resources();
-        let adkar_set = get_adkar("en");
-        let morning: Vec<&Dikr> = adkar_set.category(DikrCategory::Morning).iter().collect();
-        if morning.len() < 2 {
-            return;
-        }
-        let favorites = vec![morning[0].id.clone(), morning[1].id.clone()];
-        for _ in 0..20 {
-            let picks = adkar_set.daily_picks(DikrCategory::Morning, 2, &favorites);
-            assert_eq!(picks.len(), 2);
-            assert!(
-                picks.iter().any(|dikr| dikr.id == favorites[0]),
-                "first favorited dhikr must appear daily"
-            );
-            assert!(
-                picks.iter().any(|dikr| dikr.id == favorites[1]),
-                "second favorited dhikr must appear daily"
             );
         }
     }

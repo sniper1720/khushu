@@ -9,7 +9,7 @@ use crate::adkar;
 use crate::config::AppConfig;
 use crate::i18n::{tr, tr_with_args};
 use crate::location;
-use crate::notifications::show_notification;
+use crate::notifications::{NotificationKind, show_notification};
 use crate::time::{
     PrayerEngine, PrayerSchedule, apply_timezone_override, next_prayer_from_schedule,
 };
@@ -22,11 +22,15 @@ pub struct PrayerState {
     /// Minute-precision tray menu summary. The tray refresh compares strings, so
     /// this changes once a minute instead of once a second like `hero_text`.
     pub tray_status_text: String,
-    /// Next-prayer text for the optional panel label (`XAyatanaLabel`).
-    pub next_prayer_summary: String,
-    pub adhan_playing: bool,
-    pub adhan_prayer_name: Option<String>,
+    /// Short panel label text: Iqamah countdown while active, otherwise the next-prayer summary.
+    panel_summary: String,
     pub is_iqamah: bool,
+}
+
+impl PrayerState {
+    pub fn panel_label_text(&self) -> &str {
+        &self.panel_summary
+    }
 }
 
 struct IqamahDisplay {
@@ -304,8 +308,6 @@ struct PrayerStateInputs {
     now: chrono::DateTime<Local>,
     hijri_text: String,
     location_text: String,
-    adhan_playing: bool,
-    adhan_prayer_name: Option<String>,
     iqamah_display: Option<IqamahDisplay>,
     unavailable_text: String,
 }
@@ -317,8 +319,6 @@ fn assemble_prayer_state(inputs: PrayerStateInputs) -> PrayerState {
         now,
         hijri_text,
         location_text,
-        adhan_playing,
-        adhan_prayer_name,
         iqamah_display,
         unavailable_text,
     } = inputs;
@@ -342,7 +342,7 @@ fn assemble_prayer_state(inputs: PrayerStateInputs) -> PrayerState {
             };
             let next_prayer_status = next_prayer_summary.clone();
             let is_iqamah = iqamah_display.is_some();
-            let (hero_text, tray_status_text) = match iqamah_display {
+            let (hero_text, tray_status_text, panel_summary) = match iqamah_display {
                 Some(IqamahDisplay {
                     hero_text,
                     prayer_name,
@@ -357,9 +357,9 @@ fn assemble_prayer_state(inputs: PrayerStateInputs) -> PrayerState {
                         // TRANSLATORS: {} is the prayer name. The second {} is a minute count with the "m" abbreviation.
                         tr_with_args("Iqamah for {} in {}m", &[&prayer_name, &remaining_minutes])
                     };
-                    (hero_text, tray_status_text)
+                    (hero_text, tray_status_text.clone(), tray_status_text)
                 }
-                None => (hero_text, next_prayer_status),
+                None => (hero_text, next_prayer_status, next_prayer_summary.clone()),
             };
             PrayerState {
                 hero_text,
@@ -367,9 +367,7 @@ fn assemble_prayer_state(inputs: PrayerStateInputs) -> PrayerState {
                 location_text,
                 next_prayer_name: name,
                 tray_status_text,
-                next_prayer_summary,
-                adhan_playing,
-                adhan_prayer_name,
+                panel_summary,
                 is_iqamah,
             }
         }
@@ -379,13 +377,12 @@ fn assemble_prayer_state(inputs: PrayerStateInputs) -> PrayerState {
             location_text,
             next_prayer_name: String::new(),
             tray_status_text: unavailable_text,
-            next_prayer_summary: String::new(),
-            adhan_playing,
-            adhan_prayer_name,
+            panel_summary: String::new(),
             is_iqamah: false,
         },
     }
 }
+
 fn adkar_due<'a>(
     dikrs: &'a [adkar::Dikr],
     index: usize,
@@ -707,9 +704,9 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                         config.pre_prayer_minutes(),
                         tr("minutes")
                     ),
-                    false,
+                    NotificationKind::General,
                     &tr("Open Khushu"),
-                    &tr("Stop Adhan"),
+                    None,
                 );
                 *upcoming_notified_prayer.borrow_mut() = Some(name.clone());
             }
@@ -750,16 +747,20 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                                     tr("It is now time for"),
                                     tr(&scan_display_name)
                                 ),
-                                true,
+                                NotificationKind::PrayerAdhan,
                                 &tr("Open Khushu"),
-                                &tr("Stop Adhan"),
+                                Some(&tr("Stop Adhan")),
                             );
 
                             let adhan_path = config
                                 .adhan_sound_path()
                                 .unwrap_or_else(|| "assets/audio/Madinah.mp3".to_string());
                             if !config.adhan_muted() {
-                                crate::audio::play_adhan(&adhan_path, config.adhan_volume());
+                                crate::audio::play_adhan(
+                                    &adhan_path,
+                                    config.adhan_volume(),
+                                    crate::audio::AdhanOrigin::PrayerTime,
+                                );
                                 *adhan_for_prayer.borrow_mut() = Some(scan_name.to_string());
                             }
                             handled.insert(scan_name.to_string());
@@ -805,9 +806,9 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                         show_notification(
                             &tr("Morning Adkar"),
                             body,
-                            false,
+                            NotificationKind::General,
                             &tr("Open Khushu"),
-                            &tr("Stop Adhan"),
+                            None,
                         );
                     }
                     if let Some(dikr) = adkar_due(
@@ -826,9 +827,9 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                         show_notification(
                             &tr("Morning Adkar"),
                             body,
-                            false,
+                            NotificationKind::General,
                             &tr("Open Khushu"),
-                            &tr("Stop Adhan"),
+                            None,
                         );
                     }
 
@@ -848,9 +849,9 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                         show_notification(
                             &tr("Evening Adkar"),
                             body,
-                            false,
+                            NotificationKind::General,
                             &tr("Open Khushu"),
-                            &tr("Stop Adhan"),
+                            None,
                         );
                     }
                     if let Some(dikr) = adkar_due(
@@ -869,9 +870,9 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                         show_notification(
                             &tr("Evening Adkar"),
                             body,
-                            false,
+                            NotificationKind::General,
                             &tr("Open Khushu"),
-                            &tr("Stop Adhan"),
+                            None,
                         );
                     }
 
@@ -891,9 +892,9 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                         show_notification(
                             &tr("Night Adkar"),
                             body,
-                            false,
+                            NotificationKind::General,
                             &tr("Open Khushu"),
-                            &tr("Stop Adhan"),
+                            None,
                         );
                     }
                     if let Some(dikr) = adkar_due(
@@ -912,9 +913,9 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                         show_notification(
                             &tr("Night Adkar"),
                             body,
-                            false,
+                            NotificationKind::General,
                             &tr("Open Khushu"),
-                            &tr("Stop Adhan"),
+                            None,
                         );
                     }
                 }
@@ -940,9 +941,9 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
                 show_notification(
                     &format!("{} {}", tr("Iqamah"), tr(&display_name)),
                     &format!("{} {}.", tr("It is time for Iqamah of"), tr(&display_name)),
-                    false,
+                    NotificationKind::General,
                     &tr("Open Khushu"),
-                    &tr("Stop Adhan"),
+                    None,
                 );
                 *iqamah_notified_target.borrow_mut() = Some((iqamah_name, iqamah_end));
             }
@@ -978,8 +979,6 @@ pub fn start_prayer_timer(config: AppConfig, on_state: impl Fn(PrayerState) + 's
             now,
             hijri_text,
             location_text,
-            adhan_playing,
-            adhan_prayer_name: adhan_for_prayer.borrow().clone(),
             iqamah_display,
             unavailable_text,
         }));
@@ -1543,8 +1542,6 @@ mod tests {
             now: Local::now(),
             hijri_text: "hijri".to_string(),
             location_text: "location".to_string(),
-            adhan_playing: false,
-            adhan_prayer_name: None,
             iqamah_display: None,
             unavailable_text: tr("Prayer times unavailable. Retrying...").to_string(),
         });
@@ -1555,26 +1552,28 @@ mod tests {
             state.tray_status_text,
             tr("Prayer times unavailable. Retrying...")
         );
-        assert_eq!(state.next_prayer_summary, "");
+        assert_eq!(state.panel_label_text(), "");
         assert!(!state.is_iqamah);
     }
 
     #[test]
-    fn assemble_prayer_state_fallback_preserves_adhan_state() {
+    fn assemble_prayer_state_fallback_ignores_iqamah_display() {
         let state = assemble_prayer_state(PrayerStateInputs {
             next: None,
             next_display_name: None,
             now: Local::now(),
             hijri_text: String::new(),
             location_text: String::new(),
-            adhan_playing: true,
-            adhan_prayer_name: Some("Fajr".to_string()),
-            iqamah_display: None,
+            iqamah_display: Some(IqamahDisplay {
+                hero_text: String::from("Iqamah Fajr 00:05"),
+                prayer_name: "Fajr".to_string(),
+                remaining_minutes: 5,
+            }),
             unavailable_text: tr("Prayer times unavailable. Retrying...").to_string(),
         });
 
-        assert!(state.adhan_playing);
-        assert_eq!(state.adhan_prayer_name.as_deref(), Some("Fajr"));
+        assert_eq!(state.hero_text, tr("Prayer times unavailable. Retrying..."));
+        assert!(!state.is_iqamah);
     }
 
     #[test]
@@ -1588,8 +1587,6 @@ mod tests {
             now,
             hijri_text: String::new(),
             location_text: String::new(),
-            adhan_playing: false,
-            adhan_prayer_name: None,
             iqamah_display: None,
             unavailable_text: tr("Prayer times unavailable. Retrying...").to_string(),
         });
@@ -1600,7 +1597,7 @@ mod tests {
             format_countdown_short("Dhuhr", Duration::minutes(90))
         );
         assert_eq!(
-            state.next_prayer_summary,
+            state.panel_label_text(),
             format_countdown_short("Dhuhr", Duration::minutes(90))
         );
         assert_eq!(
@@ -1622,8 +1619,6 @@ mod tests {
             now,
             hijri_text: String::new(),
             location_text: String::new(),
-            adhan_playing: false,
-            adhan_prayer_name: None,
             iqamah_display: Some(IqamahDisplay {
                 hero_text: iqamah_hero.clone(),
                 prayer_name: "Fajr".to_string(),
@@ -1637,10 +1632,7 @@ mod tests {
             state.tray_status_text,
             tr_with_args("Iqamah for {} in {}m", &[&tr("Fajr"), "5"])
         );
-        assert_eq!(
-            state.next_prayer_summary,
-            format_countdown_short("Dhuhr", Duration::minutes(90))
-        );
+        assert_eq!(state.panel_label_text(), state.tray_status_text);
         assert!(state.is_iqamah);
     }
 
@@ -1655,8 +1647,6 @@ mod tests {
             now,
             hijri_text: String::new(),
             location_text: String::new(),
-            adhan_playing: false,
-            adhan_prayer_name: None,
             iqamah_display: Some(IqamahDisplay {
                 hero_text: String::from("Iqamah Fajr 00:30"),
                 prayer_name: "Fajr".to_string(),
@@ -1713,14 +1703,12 @@ mod tests {
             now,
             hijri_text: String::new(),
             location_text: String::new(),
-            adhan_playing: false,
-            adhan_prayer_name: None,
             iqamah_display: None,
             unavailable_text: tr("Prayer times unavailable. Retrying...").to_string(),
         });
 
         assert_eq!(
-            state.next_prayer_summary,
+            state.panel_label_text(),
             tr_with_args("{} now", &[&tr("Dhuhr")])
         );
     }

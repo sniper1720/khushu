@@ -7,6 +7,7 @@ use gtk4 as gtk;
 use libadwaita as adw;
 
 use crate::adkar;
+use crate::audio::{AdhanOrigin, PlaybackState};
 use crate::calendar;
 use crate::config::AppConfig;
 use crate::home_ui::refresh_home_ui;
@@ -36,6 +37,42 @@ pub struct PagesContext {
     pub hijri_label: Label,
     pub location_label: Label,
     pub list_box: Rc<ListBox>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HomeStopButtonPresentation {
+    visible: bool,
+    destructive: bool,
+}
+
+fn home_stop_button_presentation(playback_state: PlaybackState) -> HomeStopButtonPresentation {
+    match playback_state {
+        PlaybackState::Adhan(AdhanOrigin::PrayerTime) => HomeStopButtonPresentation {
+            visible: true,
+            destructive: true,
+        },
+        _ => HomeStopButtonPresentation {
+            visible: false,
+            destructive: false,
+        },
+    }
+}
+
+fn apply_home_stop_button(
+    button: &gtk::Button,
+    content: &adw::ButtonContent,
+    playback_state: PlaybackState,
+) {
+    let presentation = home_stop_button_presentation(playback_state);
+    let label = tr("Stop Adhan");
+    content.set_label(&label);
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    button.set_visible(presentation.visible);
+    if presentation.destructive {
+        button.add_css_class("destructive-action");
+    } else {
+        button.remove_css_class("destructive-action");
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -331,6 +368,34 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
     hero_box.append(&hero_label);
     hero_box.append(&hijri_label);
     hero_box.append(&location_label);
+
+    let stop_adhan_content = adw::ButtonContent::new();
+    stop_adhan_content.set_icon_name("media-playback-stop-symbolic");
+    stop_adhan_content.set_label(&tr("Stop Adhan"));
+    let stop_adhan_button = gtk::Button::builder()
+        .child(&stop_adhan_content)
+        .halign(gtk::Align::Center)
+        .margin_top(8)
+        .build();
+    stop_adhan_button.set_visible(false);
+    apply_home_stop_button(
+        &stop_adhan_button,
+        &stop_adhan_content,
+        crate::audio::playback_state(),
+    );
+    let stop_update: Rc<dyn Fn(PlaybackState)> = Rc::new({
+        let stop_adhan_button = stop_adhan_button.clone();
+        let stop_adhan_content = stop_adhan_content.clone();
+        move |playback_state| {
+            apply_home_stop_button(&stop_adhan_button, &stop_adhan_content, playback_state)
+        }
+    });
+    crate::audio::register_playback_state_callback(&stop_update);
+    stop_adhan_button.connect_clicked(move |_| {
+        stop_update(crate::audio::playback_state());
+        crate::audio::stop_adhan_for_origin(AdhanOrigin::PrayerTime);
+    });
+    hero_box.append(&stop_adhan_button);
     home_content_box.append(&hero_box);
 
     let list_box = ListBox::builder()
@@ -347,6 +412,8 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
     let location_label_ref = location_label.clone();
     let list_box_home = list_box_rc.clone();
     let notices_home = estimation_notices.clone();
+    let stop_button_for_refresh = stop_adhan_button.clone();
+    let stop_content_for_refresh = stop_adhan_content.clone();
     let config_for_home = config.clone();
     let refresh_home: Rc<dyn Fn()> = Rc::new(move || {
         let language = config_for_home.language();
@@ -357,6 +424,11 @@ pub fn build_pages(params: PagesParams) -> PagesContext {
             &config_for_home,
         );
         settings_ui::refresh_prayers(&config_for_home, &list_box_home, &notices_home);
+        apply_home_stop_button(
+            &stop_button_for_refresh,
+            &stop_content_for_refresh,
+            crate::audio::playback_state(),
+        );
     });
     let refresh_home_initial = refresh_home.clone();
     refresh_home_initial();
@@ -631,4 +703,35 @@ fn scroll_to_widget(scrolled: &gtk::ScrolledWindow, target: &gtk::Widget) {
             gtk::glib::ControlFlow::Continue
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::{AdhanOrigin, PlaybackState};
+
+    #[test]
+    fn home_stop_button_is_visible_only_for_prayer_time_adhan() {
+        assert_eq!(
+            home_stop_button_presentation(PlaybackState::Adhan(AdhanOrigin::PrayerTime)),
+            HomeStopButtonPresentation {
+                visible: true,
+                destructive: true,
+            }
+        );
+        for state in [
+            PlaybackState::Adhan(AdhanOrigin::Preview),
+            PlaybackState::Adhan(AdhanOrigin::TestNotification),
+            PlaybackState::Idle,
+            PlaybackState::Recitation,
+        ] {
+            assert_eq!(
+                home_stop_button_presentation(state),
+                HomeStopButtonPresentation {
+                    visible: false,
+                    destructive: false,
+                }
+            );
+        }
+    }
 }

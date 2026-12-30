@@ -20,45 +20,104 @@ use crate::i18n::tr;
 static AUDIO_SENDER: OnceLock<Sender<AudioCommand>> = OnceLock::new();
 static BUILTIN_AUDIO: OnceLock<HashMap<String, Vec<u8>>> = OnceLock::new();
 
-/// What the audio worker is currently playing. Adhan and recitation are
-/// mutually exclusive: starting one always stops the other.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-enum PlaybackKind {
-    Idle = 0,
-    Adhan = 1,
-    Recitation = 2,
+/// Where an Adhan playback was started. Controls action scoping and whether the
+/// notification uses the prayer or test lifecycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdhanOrigin {
+    PrayerTime,
+    Preview,
+    TestNotification,
 }
 
-static PLAYBACK_KIND: AtomicU8 = AtomicU8::new(PlaybackKind::Idle as u8);
+/// Single snapshot of what the audio worker is playing. Adhan and recitation
+/// are mutually exclusive: starting one always stops the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaybackState {
+    Idle,
+    Adhan(AdhanOrigin),
+    Recitation,
+}
 
-fn set_kind(kind: PlaybackKind) {
-    PLAYBACK_KIND.store(kind as u8, Ordering::Release);
+impl PlaybackState {
+    fn encode(self) -> u8 {
+        match self {
+            Self::Idle => 0,
+            Self::Adhan(AdhanOrigin::PrayerTime) => 1,
+            Self::Adhan(AdhanOrigin::Preview) => 2,
+            Self::Adhan(AdhanOrigin::TestNotification) => 3,
+            Self::Recitation => 4,
+        }
+    }
+
+    fn decode(raw: u8) -> Self {
+        match raw {
+            0 => Self::Idle,
+            1 => Self::Adhan(AdhanOrigin::PrayerTime),
+            2 => Self::Adhan(AdhanOrigin::Preview),
+            3 => Self::Adhan(AdhanOrigin::TestNotification),
+            4 => Self::Recitation,
+            _ => Self::Idle,
+        }
+    }
+}
+
+static PLAYBACK_STATE: AtomicU8 = AtomicU8::new(0);
+
+pub fn playback_state() -> PlaybackState {
+    PlaybackState::decode(PLAYBACK_STATE.load(Ordering::Acquire))
 }
 
 pub fn is_adhan() -> bool {
-    PLAYBACK_KIND.load(Ordering::Acquire) == PlaybackKind::Adhan as u8
+    matches!(playback_state(), PlaybackState::Adhan(_))
 }
 
 pub fn is_reciting() -> bool {
-    PLAYBACK_KIND.load(Ordering::Acquire) == PlaybackKind::Recitation as u8
+    playback_state() == PlaybackState::Recitation
+}
+
+fn set_playback_state(state: PlaybackState) {
+    let previous = PlaybackState::decode(PLAYBACK_STATE.swap(state.encode(), Ordering::AcqRel));
+    if previous != state {
+        notify_playback_state(state);
+    }
+}
+
+fn adhan_request_allowed(state: PlaybackState, origin: AdhanOrigin) -> bool {
+    origin == AdhanOrigin::PrayerTime
+        || matches!(state, PlaybackState::Idle | PlaybackState::Recitation)
+}
+
+fn stop_adhan_allowed(state: PlaybackState, origin: AdhanOrigin) -> bool {
+    matches!(state, PlaybackState::Adhan(active_origin) if active_origin == origin)
+}
+
+fn stop_recitation_allowed(state: PlaybackState) -> bool {
+    state == PlaybackState::Recitation
 }
 
 type RecitationStateCallback = Weak<dyn Fn(bool)>;
 type VerseFinishedCallback = Weak<dyn Fn(u32, u32)>;
+type PlaybackStateCallback = Weak<dyn Fn(PlaybackState)>;
 
 thread_local! {
     static RECITATION_STATE_CALLBACKS: RefCell<Vec<RecitationStateCallback>> =
         const { RefCell::new(Vec::new()) };
     static VERSE_FINISHED_CALLBACKS: RefCell<Vec<VerseFinishedCallback>> =
         const { RefCell::new(Vec::new()) };
+    static PLAYBACK_STATE_CALLBACKS: RefCell<Vec<PlaybackStateCallback>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 enum AudioCommand {
-    Play(String, f32),
+    PlayAdhan {
+        path: String,
+        volume: f32,
+        origin: AdhanOrigin,
+    },
     PlayVerse(String, u32, u32),
     PlaySurah(String, u32, u32, u32),
-    Stop,
+    StopAdhan(AdhanOrigin),
+    StopRecitation,
 }
 
 struct DownloadRequest {
@@ -136,12 +195,20 @@ pub fn preload_builtin_audio() {
     });
 }
 
-pub fn play_adhan(path_str: &str, volume: f32) {
-    let _ = ensure_audio_thread().send(AudioCommand::Play(path_str.to_string(), volume));
+pub fn play_adhan(path_str: &str, volume: f32, origin: AdhanOrigin) {
+    let _ = ensure_audio_thread().send(AudioCommand::PlayAdhan {
+        path: path_str.to_string(),
+        volume,
+        origin,
+    });
 }
 
-pub fn stop() {
-    let _ = ensure_audio_thread().send(AudioCommand::Stop);
+pub fn stop_adhan_for_origin(origin: AdhanOrigin) {
+    let _ = ensure_audio_thread().send(AudioCommand::StopAdhan(origin));
+}
+
+pub fn stop_recitation() {
+    let _ = ensure_audio_thread().send(AudioCommand::StopRecitation);
 }
 
 pub fn play_verse(reciter: &str, surah_number: u32, verse: u32) {
@@ -163,13 +230,38 @@ pub fn play_surah(reciter: &str, surah_number: u32, start_verse: u32, end_verse:
 
 pub fn register_recitation_state_callback(callback: &Rc<dyn Fn(bool)>) {
     RECITATION_STATE_CALLBACKS.with(|registry| {
-        registry.borrow_mut().push(Rc::downgrade(callback));
+        let mut registry = registry.borrow_mut();
+        registry.retain(|callback| callback.upgrade().is_some());
+        registry.push(Rc::downgrade(callback));
     });
 }
 
 pub fn register_verse_finished_callback(callback: &Rc<dyn Fn(u32, u32)>) {
     VERSE_FINISHED_CALLBACKS.with(|registry| {
-        registry.borrow_mut().push(Rc::downgrade(callback));
+        let mut registry = registry.borrow_mut();
+        registry.retain(|callback| callback.upgrade().is_some());
+        registry.push(Rc::downgrade(callback));
+    });
+}
+
+pub fn register_playback_state_callback(callback: &Rc<dyn Fn(PlaybackState)>) {
+    PLAYBACK_STATE_CALLBACKS.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        registry.retain(|callback| callback.upgrade().is_some());
+        registry.push(Rc::downgrade(callback));
+    });
+}
+
+fn notify_playback_state(state: PlaybackState) {
+    glib::MainContext::default().invoke(move || {
+        let callbacks: Vec<_> = PLAYBACK_STATE_CALLBACKS.with(|registry| {
+            let mut registry = registry.borrow_mut();
+            registry.retain(|callback| callback.upgrade().is_some());
+            registry.iter().filter_map(Weak::upgrade).collect()
+        });
+        for callback in callbacks {
+            callback(state);
+        }
     });
 }
 
@@ -347,39 +439,55 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
 
         match receiver.recv_timeout(Duration::from_millis(200)) {
             Ok(command) => match command {
-                AudioCommand::Play(path_str, volume) => {
-                    current_player = None;
+                AudioCommand::PlayAdhan {
+                    path,
+                    volume,
+                    origin,
+                } => {
+                    let current_state = playback_state();
+                    if !adhan_request_allowed(current_state, origin) {
+                        log::info!(
+                            "Ignoring Adhan request from {:?} while {:?} is active",
+                            origin,
+                            current_state
+                        );
+                        continue;
+                    }
+                    let was_reciting = current_state == PlaybackState::Recitation;
+                    if let Some(player) = current_player.take() {
+                        player.stop();
+                    }
                     verse_queue.clear();
+                    downloaded.clear();
                     is_reciting = false;
                     pending_first_verse = false;
-                    set_kind(PlaybackKind::Adhan);
-                    crate::settings_ui::on_audio_state_changed(true);
-                    notify_recitation_state(false);
+                    if was_reciting {
+                        notify_recitation_state(false);
+                    }
 
                     let player = Player::connect_new(device_sink.mixer());
                     player.set_volume(volume.clamp(0.0, 1.0));
 
-                    let is_asset = path_str.starts_with("assets/");
+                    let is_asset = path.starts_with("assets/");
                     let played = if is_asset {
-                        try_play_builtin(&path_str, &player)
+                        try_play_builtin(&path, &player)
                     } else {
-                        try_play_custom(&path_str, &player)
+                        try_play_custom(&path, &player)
                     };
 
                     if !played {
                         log::warn!(
                             "Audio playback failed for '{}', falling back to builtin",
-                            path_str
+                            path
                         );
                         if !try_play_builtin(FALLBACK_KEY, &player) {
                             log::error!("No fallback audio available");
-                            set_kind(PlaybackKind::Idle);
-                            crate::settings_ui::on_audio_state_changed(false);
-                            notify_recitation_state(false);
+                            set_playback_state(PlaybackState::Idle);
                             continue;
                         }
                     }
                     current_player = Some(player);
+                    set_playback_state(PlaybackState::Adhan(origin));
                 }
                 AudioCommand::PlayVerse(reciter, surah_number, verse) => {
                     log::info!(
@@ -388,6 +496,9 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                         surah_number,
                         verse,
                     );
+                    if let Some(player) = current_player.take() {
+                        player.stop();
+                    }
                     verse_queue.clear();
                     is_reciting = true;
                     current_reciter = reciter.clone();
@@ -395,9 +506,6 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     current_verse_num = verse;
                     downloaded.clear();
                     pending_first_verse = true;
-                    set_kind(PlaybackKind::Recitation);
-                    crate::settings_ui::on_audio_state_changed(false);
-                    notify_recitation_state(true);
 
                     let player = Player::connect_new(device_sink.mixer());
 
@@ -408,6 +516,8 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     });
 
                     current_player = Some(player);
+                    set_playback_state(PlaybackState::Recitation);
+                    notify_recitation_state(true);
                 }
                 AudioCommand::PlaySurah(reciter, surah_number, start_verse, end_verse_val) => {
                     log::info!(
@@ -417,6 +527,9 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                         start_verse,
                         end_verse_val,
                     );
+                    if let Some(player) = current_player.take() {
+                        player.stop();
+                    }
                     verse_queue.clear();
                     downloaded.clear();
                     is_reciting = true;
@@ -425,9 +538,6 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     current_verse_num = start_verse;
                     end_verse = end_verse_val;
                     pending_first_verse = true;
-                    set_kind(PlaybackKind::Recitation);
-                    crate::settings_ui::on_audio_state_changed(false);
-                    notify_recitation_state(true);
 
                     let player = Player::connect_new(device_sink.mixer());
 
@@ -455,8 +565,19 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                         vec![]
                     };
                     current_player = Some(player);
+                    set_playback_state(PlaybackState::Recitation);
+                    notify_recitation_state(true);
                 }
-                AudioCommand::Stop => {
+                AudioCommand::StopAdhan(origin) => {
+                    let current_state = playback_state();
+                    if !stop_adhan_allowed(current_state, origin) {
+                        log::debug!(
+                            "Ignoring stop Adhan request for {:?} while {:?} is active",
+                            origin,
+                            current_state
+                        );
+                        continue;
+                    }
                     if let Some(player) = current_player.take() {
                         player.stop();
                     }
@@ -464,8 +585,24 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     downloaded.clear();
                     is_reciting = false;
                     pending_first_verse = false;
-                    set_kind(PlaybackKind::Idle);
-                    crate::settings_ui::on_audio_state_changed(false);
+                    set_playback_state(PlaybackState::Idle);
+                }
+                AudioCommand::StopRecitation => {
+                    if !stop_recitation_allowed(playback_state()) {
+                        log::debug!(
+                            "Ignoring stop recitation request while {:?} is active",
+                            playback_state()
+                        );
+                        continue;
+                    }
+                    if let Some(player) = current_player.take() {
+                        player.stop();
+                    }
+                    verse_queue.clear();
+                    downloaded.clear();
+                    is_reciting = false;
+                    pending_first_verse = false;
+                    set_playback_state(PlaybackState::Idle);
                     notify_recitation_state(false);
                 }
             },
@@ -523,16 +660,14 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     if player.empty() && !pending_first_verse && verse_queue.is_empty() {
                         notify_verse_finished(current_verse_surah_number, current_verse_num);
                         is_reciting = false;
-                        set_kind(PlaybackKind::Idle);
-                        crate::settings_ui::on_audio_state_changed(false);
+                        set_playback_state(PlaybackState::Idle);
                         notify_recitation_state(false);
                         current_player = None;
                     }
                 } else if let Some(player) = current_player.as_ref()
                     && player.empty()
                 {
-                    set_kind(PlaybackKind::Idle);
-                    crate::settings_ui::on_audio_state_changed(false);
+                    set_playback_state(PlaybackState::Idle);
                     notify_recitation_state(false);
                     current_player = None;
                 }
@@ -601,5 +736,68 @@ mod tests {
         assert_eq!(downloaded.len(), 2);
         assert!(downloaded.contains(&(18, 10)));
         assert!(downloaded.contains(&(36, 12)));
+    }
+
+    #[test]
+    fn prayer_time_adhan_is_allowed_from_every_state() {
+        let states = [
+            PlaybackState::Idle,
+            PlaybackState::Adhan(AdhanOrigin::PrayerTime),
+            PlaybackState::Adhan(AdhanOrigin::Preview),
+            PlaybackState::Adhan(AdhanOrigin::TestNotification),
+            PlaybackState::Recitation,
+        ];
+        for state in states {
+            assert!(adhan_request_allowed(state, AdhanOrigin::PrayerTime));
+        }
+    }
+
+    #[test]
+    fn preview_and_test_are_allowed_only_from_idle_or_recitation() {
+        let allowed_states = [PlaybackState::Idle, PlaybackState::Recitation];
+        let rejected_states = [
+            PlaybackState::Adhan(AdhanOrigin::PrayerTime),
+            PlaybackState::Adhan(AdhanOrigin::Preview),
+            PlaybackState::Adhan(AdhanOrigin::TestNotification),
+        ];
+        for origin in [AdhanOrigin::Preview, AdhanOrigin::TestNotification] {
+            for state in allowed_states {
+                assert!(adhan_request_allowed(state, origin));
+            }
+            for state in rejected_states {
+                assert!(!adhan_request_allowed(state, origin));
+            }
+        }
+    }
+
+    #[test]
+    fn scoped_stop_adhan_requires_the_active_origin() {
+        let origins = [
+            AdhanOrigin::PrayerTime,
+            AdhanOrigin::Preview,
+            AdhanOrigin::TestNotification,
+        ];
+        for active_origin in origins {
+            for requested_origin in origins {
+                assert_eq!(
+                    stop_adhan_allowed(PlaybackState::Adhan(active_origin), requested_origin),
+                    active_origin == requested_origin
+                );
+            }
+        }
+        for state in [PlaybackState::Idle, PlaybackState::Recitation] {
+            for origin in origins {
+                assert!(!stop_adhan_allowed(state, origin));
+            }
+        }
+    }
+
+    #[test]
+    fn stop_recitation_only_accepts_recitation() {
+        assert!(stop_recitation_allowed(PlaybackState::Recitation));
+        assert!(!stop_recitation_allowed(PlaybackState::Idle));
+        assert!(!stop_recitation_allowed(PlaybackState::Adhan(
+            AdhanOrigin::PrayerTime
+        )));
     }
 }

@@ -1,3 +1,4 @@
+use crate::audio::{AdhanOrigin, PlaybackState};
 use crate::i18n::{tr, tr_with_args};
 use crate::platform::is_sandboxed;
 use gtk4::prelude::ApplicationExt;
@@ -7,9 +8,11 @@ use std::sync::{Arc, OnceLock, RwLock};
 struct KhushuTrayData {
     open_label: String,
     quit_label: String,
+    stop_adhan_label: String,
     status_text: String,
     panel_label_text: String,
     panel_label_hint: String,
+    prayer_adhan_playing: bool,
 }
 
 struct KhushuTray {
@@ -25,9 +28,11 @@ fn get_tray_data() -> Arc<RwLock<KhushuTrayData>> {
             Arc::new(RwLock::new(KhushuTrayData {
                 open_label: String::new(),
                 quit_label: String::new(),
+                stop_adhan_label: String::new(),
                 status_text: String::new(),
                 panel_label_text: String::new(),
                 panel_label_hint: String::new(),
+                prayer_adhan_playing: false,
             }))
         })
         .clone()
@@ -43,6 +48,21 @@ fn open_khushu(_this: &mut KhushuTray) {
     on_main_thread(move || {
         if let Some(app) = gtk4::gio::Application::default() {
             app.activate();
+        }
+    });
+}
+
+fn stop_adhan(_this: &mut KhushuTray) {
+    on_main_thread(move || {
+        crate::audio::stop_adhan_for_origin(AdhanOrigin::PrayerTime);
+        log::info!("Prayer Adhan stopped via tray action.");
+    });
+}
+
+fn quit_khushu(_this: &mut KhushuTray) {
+    on_main_thread(move || {
+        if let Some(app) = gtk4::gio::Application::default() {
+            app.quit();
         }
     });
 }
@@ -68,7 +88,49 @@ fn build_panel_label_hint() -> String {
     if prayer_arrival_status.chars().count() > widest_candidate.chars().count() {
         widest_candidate = prayer_arrival_status;
     }
+    let widest_prayer_name = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"]
+        .into_iter()
+        .map(tr)
+        .fold(String::new(), |widest, translated| {
+            if translated.chars().count() > widest.chars().count() {
+                translated
+            } else {
+                widest
+            }
+        });
+    let iqamah_plural = tr_with_args("Iqamah for {} in {}m", &[&widest_prayer_name, "999"]);
+    if iqamah_plural.chars().count() > widest_candidate.chars().count() {
+        widest_candidate = iqamah_plural;
+    }
+    let iqamah_singular = tr_with_args("Iqamah for {} in 1m", &[&widest_prayer_name]);
+    if iqamah_singular.chars().count() > widest_candidate.chars().count() {
+        widest_candidate = iqamah_singular;
+    }
     widest_candidate
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TrayMenuEntry {
+    StopAdhan,
+    PrayerStatus,
+    Separator,
+    OpenKhushu,
+    Quit,
+}
+
+fn plan_tray_menu(has_status: bool, prayer_adhan_playing: bool) -> Vec<TrayMenuEntry> {
+    let mut entries = Vec::new();
+    if prayer_adhan_playing {
+        entries.push(TrayMenuEntry::StopAdhan);
+        entries.push(TrayMenuEntry::Separator);
+    }
+    if has_status {
+        entries.push(TrayMenuEntry::PrayerStatus);
+        entries.push(TrayMenuEntry::Separator);
+    }
+    entries.push(TrayMenuEntry::OpenKhushu);
+    entries.push(TrayMenuEntry::Quit);
+    entries
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,43 +251,40 @@ impl Tray for KhushuTray {
             log::warn!("KhushuTray data lock poisoned");
             err.into_inner()
         });
-        let mut tray_menu_items = Vec::new();
-        if !tray_data.status_text.is_empty() {
-            // The status row doubles as an Open action so GNOME keeps it
-            // focusable and at normal contrast instead of an insensitive header.
-            tray_menu_items.push(
-                StandardItem {
+        let has_status = !tray_data.status_text.is_empty();
+        plan_tray_menu(has_status, tray_data.prayer_adhan_playing)
+            .into_iter()
+            .map(|entry| match entry {
+                TrayMenuEntry::StopAdhan => StandardItem {
+                    label: tray_data.stop_adhan_label.clone(),
+                    icon_name: "media-playback-stop-symbolic".into(),
+                    activate: Box::new(stop_adhan),
+                    ..Default::default()
+                }
+                .into(),
+                TrayMenuEntry::PrayerStatus => StandardItem {
+                    // The status row doubles as an Open action so GNOME keeps it
+                    // focusable and at normal contrast instead of an insensitive header.
                     label: tray_data.status_text.clone(),
                     activate: Box::new(open_khushu),
                     ..Default::default()
                 }
                 .into(),
-            );
-            tray_menu_items.push(MenuItem::Separator);
-        }
-        tray_menu_items.push(
-            StandardItem {
-                label: tray_data.open_label.clone(),
-                activate: Box::new(open_khushu),
-                ..Default::default()
-            }
-            .into(),
-        );
-        tray_menu_items.push(
-            StandardItem {
-                label: tray_data.quit_label.clone(),
-                activate: Box::new(|_this: &mut Self| {
-                    on_main_thread(move || {
-                        if let Some(app) = gtk4::gio::Application::default() {
-                            app.quit();
-                        }
-                    });
-                }),
-                ..Default::default()
-            }
-            .into(),
-        );
-        tray_menu_items
+                TrayMenuEntry::Separator => MenuItem::Separator,
+                TrayMenuEntry::OpenKhushu => StandardItem {
+                    label: tray_data.open_label.clone(),
+                    activate: Box::new(open_khushu),
+                    ..Default::default()
+                }
+                .into(),
+                TrayMenuEntry::Quit => StandardItem {
+                    label: tray_data.quit_label.clone(),
+                    activate: Box::new(quit_khushu),
+                    ..Default::default()
+                }
+                .into(),
+            })
+            .collect()
     }
 }
 
@@ -249,6 +308,11 @@ async fn setup_tray_icon() {
         });
         tray_data.open_label = tr("Open Khushu");
         tray_data.quit_label = tr("Quit");
+        tray_data.stop_adhan_label = tr("Stop Adhan");
+        tray_data.prayer_adhan_playing = matches!(
+            crate::audio::playback_state(),
+            PlaybackState::Adhan(AdhanOrigin::PrayerTime)
+        );
     }
 
     let tray = KhushuTray { data: tray_data };
@@ -297,14 +361,41 @@ pub fn update_tray_labels() {
         });
         tray_data.open_label = tr("Open Khushu");
         tray_data.quit_label = tr("Quit");
+        tray_data.stop_adhan_label = tr("Stop Adhan");
         tray_data.panel_label_hint = panel_label_hint;
     }
 
+    schedule_tray_update();
+}
+
+fn schedule_tray_update() {
     if let Some(handle) = TRAY_HANDLE.get().cloned() {
         gtk4::glib::spawn_future_local(async move {
             let _ = handle.update(|_| {}).await;
         });
     }
+}
+
+pub fn update_tray_prayer_adhan_playing(prayer_adhan_playing: bool) {
+    let tray_data = get_tray_data();
+    let changed = {
+        let tray_data = tray_data.read().unwrap_or_else(|err| {
+            log::warn!("KhushuTray data lock poisoned");
+            err.into_inner()
+        });
+        tray_data.prayer_adhan_playing != prayer_adhan_playing
+    };
+    if !changed {
+        return;
+    }
+    {
+        let mut tray_data = tray_data.write().unwrap_or_else(|err| {
+            log::warn!("KhushuTray data lock poisoned");
+            err.into_inner()
+        });
+        tray_data.prayer_adhan_playing = prayer_adhan_playing;
+    }
+    schedule_tray_update();
 }
 
 pub fn update_tray_status(status_text: String, panel_label_text: String) {
@@ -324,7 +415,7 @@ pub fn update_tray_status(status_text: String, panel_label_text: String) {
         return;
     };
 
-    // gettext runs outside the write lock; the guide depends on the language.
+    // Translation lookup runs outside the write lock; the guide depends on the language.
     let panel_label_hint = match tray_update.hint {
         HintUpdate::Keep => None,
         HintUpdate::Clear => Some(String::new()),
@@ -343,11 +434,7 @@ pub fn update_tray_status(status_text: String, panel_label_text: String) {
         }
     }
 
-    if let Some(handle) = TRAY_HANDLE.get().cloned() {
-        gtk4::glib::spawn_future_local(async move {
-            let _ = handle.update(|_| {}).await;
-        });
-    }
+    schedule_tray_update();
 }
 
 pub fn setup_background() {
@@ -368,9 +455,11 @@ mod tests {
         KhushuTrayData {
             open_label: String::new(),
             quit_label: String::new(),
+            stop_adhan_label: String::new(),
             status_text: status_text.to_string(),
             panel_label_text: panel_label_text.to_string(),
             panel_label_hint: panel_label_hint.to_string(),
+            prayer_adhan_playing: false,
         }
     }
 
@@ -403,5 +492,31 @@ mod tests {
         )
         .expect("turning the label on changes the tray");
         assert_eq!(rebuilt.hint, HintUpdate::Rebuild);
+    }
+
+    #[test]
+    fn tray_menu_puts_stop_adhan_first_only_while_prayer_adhan_plays() {
+        use TrayMenuEntry::*;
+
+        assert_eq!(
+            plan_tray_menu(true, false),
+            vec![PrayerStatus, Separator, OpenKhushu, Quit]
+        );
+        assert_eq!(plan_tray_menu(false, false), vec![OpenKhushu, Quit]);
+        assert_eq!(
+            plan_tray_menu(true, true),
+            vec![
+                StopAdhan,
+                Separator,
+                PrayerStatus,
+                Separator,
+                OpenKhushu,
+                Quit
+            ]
+        );
+        assert_eq!(
+            plan_tray_menu(false, true),
+            vec![StopAdhan, Separator, OpenKhushu, Quit]
+        );
     }
 }

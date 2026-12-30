@@ -6,11 +6,11 @@ use chrono::Datelike;
 
 use adw::prelude::*;
 use adw::{ComboRow, PreferencesGroup};
-use gtk::glib::WeakRef;
 use gtk::{Button, ListBox, StringList};
 use gtk4 as gtk;
 use libadwaita as adw;
 
+use crate::audio::{AdhanOrigin, PlaybackState};
 use crate::config::{
     AppConfig, CalculationMethod, HighLatitudeChoice, LocationMode, MadhabChoice,
     PolarEstimationMethod, PrayerTimesSource, TimezoneMode,
@@ -19,36 +19,49 @@ use crate::i18n::tr;
 use crate::location;
 use crate::notifications;
 
-struct AudioButtonEntry {
-    audio_button: WeakRef<Button>,
-    idle_label_key: &'static str,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SettingsAudioButtonView {
+    stopping: bool,
+    sensitive: bool,
 }
 
-thread_local! {
-    static AUDIO_BUTTONS: RefCell<Vec<AudioButtonEntry>> = const { RefCell::new(Vec::new()) };
-}
-
-pub fn register_audio_button(button: &Button, idle_label_key: &'static str) {
-    set_audio_toggle_button_label(button, idle_label_key, crate::audio::is_adhan());
-    AUDIO_BUTTONS.with(|reg| {
-        reg.borrow_mut().push(AudioButtonEntry {
-            audio_button: button.downgrade(),
-            idle_label_key,
-        });
-    });
-}
-
-pub fn on_audio_state_changed(is_adhan: bool) {
-    gtk::glib::MainContext::default().invoke(move || {
-        AUDIO_BUTTONS.with(|reg| {
-            let reg_guard = reg.borrow();
-            for entry in reg_guard.iter() {
-                if let Some(button) = entry.audio_button.upgrade() {
-                    set_audio_toggle_button_label(&button, entry.idle_label_key, is_adhan);
-                }
+fn settings_audio_button_view(
+    playback_state: crate::audio::PlaybackState,
+    own_origin: crate::audio::AdhanOrigin,
+) -> SettingsAudioButtonView {
+    match playback_state {
+        crate::audio::PlaybackState::Adhan(active_origin) if active_origin == own_origin => {
+            SettingsAudioButtonView {
+                stopping: true,
+                sensitive: true,
             }
-        });
-    });
+        }
+        crate::audio::PlaybackState::Adhan(_) => SettingsAudioButtonView {
+            stopping: false,
+            sensitive: false,
+        },
+        crate::audio::PlaybackState::Idle | crate::audio::PlaybackState::Recitation => {
+            SettingsAudioButtonView {
+                stopping: false,
+                sensitive: true,
+            }
+        }
+    }
+}
+
+fn apply_settings_audio_button_view(
+    button: &Button,
+    view: SettingsAudioButtonView,
+    idle_label: &str,
+) {
+    let label = if view.stopping {
+        tr("Stop Adhan")
+    } else {
+        idle_label.to_string()
+    };
+    button.set_label(&label);
+    button.set_sensitive(view.sensitive);
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
 }
 
 thread_local! {
@@ -143,38 +156,20 @@ fn apply_sound_combo_state(combo: &ComboRow, preset_files: &[String], current_pa
         if let Some(name) = path_obj
             .file_name()
             .and_then(|file_name| file_name.to_str())
-        {
-            if let Some(pos) = preset_files
+            && let Some(pos) = preset_files
                 .iter()
                 .position(|preset| preset.as_str() == name)
-            {
-                // Entries 0 (Default) and 1 (Custom File...) precede the preset files.
-                combo.set_selected((pos + 2) as u32);
-            } else {
-                combo.set_selected(1);
-                combo.set_subtitle(path);
-            }
+        {
+            // Entries 0 (Default) and 1 (Custom File...) precede the preset files.
+            combo.set_selected((pos + 2) as u32);
         } else {
             combo.set_selected(1);
-            combo.set_subtitle(path);
         }
+        combo.set_subtitle(path);
     } else {
         combo.set_selected(0);
         combo.set_subtitle(&tr("Using builtin default"));
     }
-}
-
-fn set_audio_toggle_button_label(button: &Button, idle_label_key: &str, is_adhan: bool) {
-    let label = if is_adhan {
-        tr("⏹ Stop Adhan")
-    } else {
-        tr(idle_label_key)
-    };
-    button.set_label(&label);
-}
-
-fn bind_audio_toggle_button_sync(button: &Button, idle_label_key: &'static str) {
-    register_audio_button(button, idle_label_key);
 }
 
 fn finish_entry_row_interaction(row: &adw::EntryRow) {
@@ -2047,25 +2042,42 @@ pub fn setup_settings_ui<'a>(
         .build();
 
     let config_for_test_notification = config.clone();
-    bind_audio_toggle_button_sync(&test_notification_button, "Test Notification");
-    test_notification_button.connect_clicked(move |button| {
-        if crate::audio::is_adhan() {
-            crate::audio::stop();
-            set_audio_toggle_button_label(button, "Test Notification", false);
-        } else {
-            notifications::show_notification(
-                &tr("It's time for"),
-                &tr("This is a test notification from Khushu. May your prayers be accepted."),
-                true,
-                &tr("Open Khushu"),
-                &tr("Stop Adhan"),
-            );
-            if !config_for_test_notification.adhan_muted() {
-                let path = config_for_test_notification
-                    .adhan_sound_path()
-                    .unwrap_or_else(|| "assets/audio/Madinah.mp3".to_string());
-                crate::audio::play_adhan(&path, config_for_test_notification.adhan_volume());
-                set_audio_toggle_button_label(button, "Test Notification", true);
+    let test_notification_update: Rc<dyn Fn(PlaybackState)> = Rc::new({
+        let button = test_notification_button.clone();
+        move |playback_state| {
+            let view = settings_audio_button_view(playback_state, AdhanOrigin::TestNotification);
+            apply_settings_audio_button_view(&button, view, &tr("Test Notification"));
+        }
+    });
+    test_notification_update(crate::audio::playback_state());
+    crate::audio::register_playback_state_callback(&test_notification_update);
+    let test_notification_update_for_click = test_notification_update.clone();
+    test_notification_button.connect_clicked(move |_| {
+        let playback_state = crate::audio::playback_state();
+        test_notification_update_for_click(playback_state);
+        match playback_state {
+            PlaybackState::Adhan(AdhanOrigin::TestNotification) => {
+                crate::audio::stop_adhan_for_origin(AdhanOrigin::TestNotification);
+            }
+            PlaybackState::Adhan(_) => {}
+            PlaybackState::Idle | PlaybackState::Recitation => {
+                notifications::show_notification(
+                    &tr("It's time for"),
+                    &tr("This is a test notification from Khushu. May your prayers be accepted."),
+                    notifications::NotificationKind::TestAdhan,
+                    &tr("Open Khushu"),
+                    Some(&tr("Stop Adhan")),
+                );
+                if !config_for_test_notification.adhan_muted() {
+                    let path = config_for_test_notification
+                        .adhan_sound_path()
+                        .unwrap_or_else(|| "assets/audio/Madinah.mp3".to_string());
+                    crate::audio::play_adhan(
+                        &path,
+                        config_for_test_notification.adhan_volume(),
+                        AdhanOrigin::TestNotification,
+                    );
+                }
             }
         }
     });
@@ -2221,26 +2233,38 @@ pub fn setup_settings_ui<'a>(
     });
 
     let test_audio_button = Button::builder()
-        .label(tr("▶ Preview Adhan"))
+        .label(tr("Preview Adhan"))
         .margin_top(8)
         .build();
 
     let config_test = config.clone();
-    bind_audio_toggle_button_sync(&test_audio_button, "▶ Preview Adhan");
-    test_audio_button.connect_clicked(move |button| {
-        if crate::audio::is_adhan() {
-            crate::audio::stop();
-            set_audio_toggle_button_label(button, "▶ Preview Adhan", false);
-        } else {
-            if config_test.adhan_muted() {
-                return;
+    let preview_adhan_update: Rc<dyn Fn(PlaybackState)> = Rc::new({
+        let button = test_audio_button.clone();
+        move |playback_state| {
+            let view = settings_audio_button_view(playback_state, AdhanOrigin::Preview);
+            apply_settings_audio_button_view(&button, view, &tr("Preview Adhan"));
+        }
+    });
+    preview_adhan_update(crate::audio::playback_state());
+    crate::audio::register_playback_state_callback(&preview_adhan_update);
+    let preview_adhan_update_for_click = preview_adhan_update.clone();
+    test_audio_button.connect_clicked(move |_| {
+        let playback_state = crate::audio::playback_state();
+        preview_adhan_update_for_click(playback_state);
+        match playback_state {
+            PlaybackState::Adhan(AdhanOrigin::Preview) => {
+                crate::audio::stop_adhan_for_origin(AdhanOrigin::Preview);
             }
-            let path = config_test
-                .adhan_sound_path()
-                .unwrap_or_else(|| "assets/audio/Madinah.mp3".to_string());
-
-            crate::audio::play_adhan(&path, config_test.adhan_volume());
-            set_audio_toggle_button_label(button, "▶ Preview Adhan", true);
+            PlaybackState::Adhan(_) => {}
+            PlaybackState::Idle | PlaybackState::Recitation => {
+                if config_test.adhan_muted() {
+                    return;
+                }
+                let path = config_test
+                    .adhan_sound_path()
+                    .unwrap_or_else(|| "assets/audio/Madinah.mp3".to_string());
+                crate::audio::play_adhan(&path, config_test.adhan_volume(), AdhanOrigin::Preview);
+            }
         }
     });
     audio_group.add(&test_audio_button);
@@ -2660,8 +2684,12 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
         "Show only the Adhan notification. Disables all other notifications.",
     ));
 
-    ctx.test_notification_button
-        .set_label(&tr("Test Notification"));
+    let playback_state = crate::audio::playback_state();
+    apply_settings_audio_button_view(
+        &ctx.test_notification_button,
+        settings_audio_button_view(playback_state, AdhanOrigin::TestNotification),
+        &tr("Test Notification"),
+    );
 
     let mut preset_labels: Vec<String> = Vec::new();
     preset_labels.push(tr("Default"));
@@ -2687,7 +2715,11 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
     ctx.volume_row.set_title(&tr("Adhan Volume"));
     ctx.volume_row.set_subtitle(&tr("Volume level (0–100%)"));
 
-    ctx.test_audio_button.set_label(&tr("▶ Preview Adhan"));
+    apply_settings_audio_button_view(
+        &ctx.test_audio_button,
+        settings_audio_button_view(playback_state, AdhanOrigin::Preview),
+        &tr("Preview Adhan"),
+    );
 
     ctx.sync_location_and_timezone(language);
 }
@@ -2870,6 +2902,8 @@ mod tests {
     use super::mawaqit_status_subtitle;
     use super::published_times_for;
     use super::status_label;
+    use super::{SettingsAudioButtonView, settings_audio_button_view};
+    use crate::audio::{AdhanOrigin, PlaybackState};
     use crate::config::{AppConfig, CalculationMethod};
     use crate::i18n::tr;
     use mawaqit::PrayerTimeStatus;
@@ -3007,5 +3041,72 @@ mod tests {
         let covered = mawaqit_status_subtitle(&cache, "en", cached_day);
         assert!(covered.contains(&cache.fetched_on));
         assert!(covered.contains(&tr("Last updated")));
+    }
+
+    #[test]
+    fn settings_audio_buttons_are_scoped_to_their_own_origin() {
+        let preview = AdhanOrigin::Preview;
+        let test_notification = AdhanOrigin::TestNotification;
+        let idle_view = SettingsAudioButtonView {
+            stopping: false,
+            sensitive: true,
+        };
+        let disabled_view = SettingsAudioButtonView {
+            stopping: false,
+            sensitive: false,
+        };
+        let stopping_view = SettingsAudioButtonView {
+            stopping: true,
+            sensitive: true,
+        };
+
+        assert_eq!(
+            settings_audio_button_view(PlaybackState::Idle, preview),
+            idle_view
+        );
+        assert_eq!(
+            settings_audio_button_view(PlaybackState::Idle, test_notification),
+            idle_view
+        );
+        assert_eq!(
+            settings_audio_button_view(PlaybackState::Recitation, preview),
+            idle_view
+        );
+        assert_eq!(
+            settings_audio_button_view(PlaybackState::Adhan(AdhanOrigin::Preview), preview),
+            stopping_view
+        );
+        assert_eq!(
+            settings_audio_button_view(
+                PlaybackState::Adhan(AdhanOrigin::Preview),
+                test_notification
+            ),
+            disabled_view
+        );
+        assert_eq!(
+            settings_audio_button_view(
+                PlaybackState::Adhan(AdhanOrigin::TestNotification),
+                test_notification
+            ),
+            stopping_view
+        );
+        assert_eq!(
+            settings_audio_button_view(
+                PlaybackState::Adhan(AdhanOrigin::TestNotification),
+                preview
+            ),
+            disabled_view
+        );
+        assert_eq!(
+            settings_audio_button_view(PlaybackState::Adhan(AdhanOrigin::PrayerTime), preview),
+            disabled_view
+        );
+        assert_eq!(
+            settings_audio_button_view(
+                PlaybackState::Adhan(AdhanOrigin::PrayerTime),
+                test_notification
+            ),
+            disabled_view
+        );
     }
 }

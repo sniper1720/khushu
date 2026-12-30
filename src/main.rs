@@ -33,7 +33,7 @@ use config::AppConfig;
 
 use gtk4 as gtk;
 use libadwaita as adw;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use timer_controller::start_prayer_timer;
 
@@ -206,12 +206,45 @@ async fn main() {
         });
         app_startup_clone.add_action(&open_action);
 
-        let stop_adhan_action = gtk::gio::SimpleAction::new("stop-adhan", None);
-        stop_adhan_action.connect_activate(move |_, _| {
-            crate::audio::stop();
-            log::info!("Adhan stopped via notification action.");
+        for (action_name, origin) in [
+            (
+                crate::notifications::STOP_PRAYER_ADHAN_ACTION,
+                crate::audio::AdhanOrigin::PrayerTime,
+            ),
+            (
+                crate::notifications::STOP_TEST_ADHAN_ACTION,
+                crate::audio::AdhanOrigin::TestNotification,
+            ),
+        ] {
+            let stop_action = gtk::gio::SimpleAction::new(action_name, None);
+            stop_action.connect_activate(move |_, _| {
+                crate::audio::stop_adhan_for_origin(origin);
+                log::info!("Adhan stopped via {action_name} action.");
+            });
+            app_startup_clone.add_action(&stop_action);
+        }
+
+        let previous_playback = Cell::new(crate::audio::playback_state());
+        let playback_state_changed: Rc<dyn Fn(crate::audio::PlaybackState)> =
+            Rc::new(move |state| {
+                crate::background::update_tray_prayer_adhan_playing(matches!(
+                    state,
+                    crate::audio::PlaybackState::Adhan(crate::audio::AdhanOrigin::PrayerTime)
+                ));
+                let previous = previous_playback.replace(state);
+                if let Some(kind) =
+                    crate::notifications::withdrawn_notification_for_transition(previous, state)
+                {
+                    crate::notifications::withdraw_adhan_notification(kind);
+                }
+            });
+        crate::audio::register_playback_state_callback(&playback_state_changed);
+
+        app_startup_clone.connect_shutdown(move |_| {
+            // The callback registry holds only a weak reference; this capture keeps it alive.
+            let _playback_state_callback = &playback_state_changed;
+            crate::notifications::withdraw_adhan_notifications();
         });
-        app_startup_clone.add_action(&stop_adhan_action);
     });
 
     let app_hold_cmd = app_hold.clone();
@@ -236,7 +269,7 @@ async fn main() {
             let config_for_tray = config_for_background.clone();
             crate::timer_controller::start_prayer_timer(config_for_background, move |state| {
                 let panel_label_text = if config_for_tray.tray_countdown_label() {
-                    state.next_prayer_summary
+                    state.panel_label_text().to_string()
                 } else {
                     String::new()
                 };
@@ -441,35 +474,24 @@ fn build_main_ui(app: &Application, config: AppConfig) {
     let hijri = pages_context.hijri_label.clone();
     let location_label = pages_context.location_label.clone();
     let list_box = pages_context.list_box.clone();
-    let stop_btn = gtk::Button::from_icon_name("media-playback-stop-symbolic");
-    stop_btn.add_css_class("flat");
-    stop_btn.set_tooltip_text(Some(&tr("Stop Adhan")));
-    let stop_btn_rc = Rc::new(stop_btn);
-    let stop_btn_for_click = stop_btn_rc.clone();
-    stop_btn_for_click.connect_clicked(move |_| {
-        crate::audio::stop();
-    });
 
     let config_for_tray = config.clone();
     start_prayer_timer(config.clone(), move |state| {
         use timer_controller::PrayerState;
+        let panel_label_text = if config_for_tray.tray_countdown_label() {
+            state.panel_label_text().to_string()
+        } else {
+            String::new()
+        };
         let PrayerState {
             hero_text,
             hijri_text,
             location_text,
             next_prayer_name,
             tray_status_text,
-            next_prayer_summary,
-            adhan_playing,
-            adhan_prayer_name,
             is_iqamah,
+            ..
         } = state;
-
-        let panel_label_text = if config_for_tray.tray_countdown_label() {
-            next_prayer_summary
-        } else {
-            String::new()
-        };
         crate::background::update_tray_status(tray_status_text, panel_label_text);
 
         if is_iqamah {
@@ -481,28 +503,12 @@ fn build_main_ui(app: &Application, config: AppConfig) {
         hijri.set_label(&hijri_text);
         location_label.set_label(&location_text);
 
-        if stop_btn_rc.parent().is_some() {
-            stop_btn_rc.unparent();
-        }
-        stop_btn_rc.set_visible(false);
-
         let mut child = list_box.first_child();
         while let Some(row) = child {
             if row.widget_name() == next_prayer_name {
                 row.add_css_class("accent");
             } else {
                 row.remove_css_class("accent");
-            }
-
-            if adhan_playing
-                && adhan_prayer_name
-                    .as_deref()
-                    .is_some_and(|prayer_name| row.widget_name() == prayer_name)
-                && let Ok(action_row) = row.clone().downcast::<adw::ActionRow>()
-            {
-                stop_btn_rc.set_tooltip_text(Some(&tr("Stop Adhan")));
-                stop_btn_rc.set_visible(true);
-                action_row.add_suffix(&*stop_btn_rc);
             }
             child = row.next_sibling();
         }

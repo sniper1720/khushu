@@ -1868,7 +1868,7 @@ fn build_recitation_toolbar(
             .unwrap_or((play_surah_number, 1));
         if was_playing {
             play_rec_state.borrow().playing.set(false);
-            crate::audio::stop();
+            crate::audio::stop_recitation();
             button.set_icon_name("media-playback-start-symbolic");
         } else {
             if let Some(ref play) = *play_fn_c.borrow() {

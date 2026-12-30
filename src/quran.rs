@@ -827,6 +827,7 @@ pub fn create_quran_page(
                 crate::i18n::supported_language_code(&quran_lang_for_search);
             let search_lang = search_language_owned.as_str();
             let verse_matches = search_quran(&query, search_lang);
+            let mut added_match = false;
 
             let is_arabic_query = is_arabic_query(&query);
 
@@ -844,6 +845,7 @@ pub fn create_quran_page(
                     config_for_search.clone(),
                 );
                 search_results.append(&row);
+                added_match = true;
             }
 
             for surah in search_surah_list.borrow().iter() {
@@ -864,7 +866,16 @@ pub fn create_quran_page(
                         config_for_search.clone(),
                     );
                     search_results.prepend(&row);
+                    added_match = true;
                 }
+            }
+            if !added_match {
+                let empty_row = adw::ActionRow::builder()
+                    .title(tr("No results"))
+                    .subtitle(tr("Try a different word or surah name."))
+                    .build();
+                empty_row.set_activatable(false);
+                search_results.append(&empty_row);
             }
         }
     });
@@ -1681,7 +1692,29 @@ fn attach_translation_verse_clicks(
     }
 }
 
+fn toggle_bookmark(bookmarks: &mut Vec<QuranBookmark>, bookmark: QuranBookmark) -> bool {
+    let page = bookmark.page;
+    if bookmarks
+        .iter()
+        .any(|saved_bookmark| saved_bookmark.page == page)
+    {
+        bookmarks.retain(|saved_bookmark| saved_bookmark.page != page);
+        false
+    } else {
+        bookmarks.push(bookmark);
+        bookmarks.sort_by_key(|saved_bookmark| saved_bookmark.page);
+        bookmarks.dedup_by_key(|saved_bookmark| saved_bookmark.page);
+        true
+    }
+}
+
 fn compute_stop_boundary(surah_number: u32, verse: u32, stop: StopCondition) -> Option<(u32, u32)> {
+    if !matches!(stop, StopCondition::None) {
+        let total_verses = surah_total_verses(surah_number)?;
+        if verse == 0 || verse > total_verses {
+            return None;
+        }
+    }
     match stop {
         StopCondition::None => None,
         StopCondition::Ayah => Some((surah_number, verse)),
@@ -1693,24 +1726,25 @@ fn compute_stop_boundary(surah_number: u32, verse: u32, stop: StopCondition) -> 
                 .map(|last_verse| (last_verse.surah_number, last_verse.verse))
         }
         StopCondition::Juz => {
-            let juz_index = get_juz_index();
-            let current_juz = juz_index.get(&(surah_number, verse)).copied()?;
-            let mut last = (surah_number, verse);
-            for next_surah_number in surah_number..=114 {
-                let total = surah_total_verses(next_surah_number).unwrap_or(u32::MAX);
-                let start = if next_surah_number == surah_number {
-                    verse + 1
-                } else {
-                    1
-                };
-                for verse_num in start..=total {
-                    match juz_index.get(&(next_surah_number, verse_num)) {
-                        Some(&j) if j == current_juz => last = (next_surah_number, verse_num),
-                        _ => return Some(last),
-                    }
-                }
+            get_verse_page(surah_number, verse)?;
+            let juz_markers = get_juz_list();
+            let current_position = (surah_number, verse);
+            let marker_count = juz_markers
+                .partition_point(|marker| (marker.surah_number, marker.verse) <= current_position);
+            if marker_count == 0 {
+                return None;
             }
-            Some(last)
+            let Some(next_marker) = juz_markers.get(marker_count) else {
+                return Some((114, surah_total_verses(114)?));
+            };
+            if next_marker.verse > 1 {
+                Some((next_marker.surah_number, next_marker.verse - 1))
+            } else if next_marker.surah_number > 1 {
+                let previous_surah = next_marker.surah_number - 1;
+                Some((previous_surah, surah_total_verses(previous_surah)?))
+            } else {
+                None
+            }
         }
         StopCondition::Surah => Some((surah_number, surah_total_verses(surah_number)?)),
     }
@@ -1748,17 +1782,23 @@ fn build_recitation_toolbar(
     let prev_btn = gtk::Button::new();
     prev_btn.set_icon_name("media-skip-backward-symbolic");
     prev_btn.add_css_class("flat");
-    prev_btn.set_tooltip_text(Some(&tr("Previous Verse")));
+    let previous_verse_label = tr("Previous Verse");
+    prev_btn.set_tooltip_text(Some(&previous_verse_label));
+    prev_btn.update_property(&[gtk::accessible::Property::Label(&previous_verse_label)]);
 
     let play_btn = gtk::Button::new();
     play_btn.set_icon_name("media-playback-start-symbolic");
     play_btn.add_css_class("flat");
-    play_btn.set_tooltip_text(Some(&tr("Play")));
+    let play_label = tr("Play");
+    play_btn.set_tooltip_text(Some(&play_label));
+    play_btn.update_property(&[gtk::accessible::Property::Label(&play_label)]);
 
     let next_btn = gtk::Button::new();
     next_btn.set_icon_name("media-skip-forward-symbolic");
     next_btn.add_css_class("flat");
-    next_btn.set_tooltip_text(Some(&tr("Next Verse")));
+    let next_verse_label = tr("Next Verse");
+    next_btn.set_tooltip_text(Some(&next_verse_label));
+    next_btn.update_property(&[gtk::accessible::Property::Label(&next_verse_label)]);
 
     let sync_nav = {
         let rec_state_c = rec_state.clone();
@@ -1803,7 +1843,9 @@ fn build_recitation_toolbar(
     reciter_box.append(&reciter_label);
     let reciter_btn = gtk::Button::new();
     reciter_btn.set_child(Some(&reciter_box));
-    reciter_btn.set_tooltip_text(Some(&tr("Choose Reciter")));
+    let choose_reciter_label = tr("Choose Reciter");
+    reciter_btn.set_tooltip_text(Some(&choose_reciter_label));
+    reciter_btn.update_property(&[gtk::accessible::Property::Label(&choose_reciter_label)]);
     let dialog_btn = reciter_btn.clone();
     let dialog_cfg = config.clone();
     reciter_btn.connect_clicked(move |_| {
@@ -1984,12 +2026,16 @@ pub fn create_surah_view(
     let back_btn = gtk::Button::new();
     back_btn.set_icon_name("go-previous-symbolic");
     back_btn.add_css_class("flat");
-    back_btn.set_tooltip_text(Some(&tr("Back")));
+    let back_label = tr("Back");
+    back_btn.set_tooltip_text(Some(&back_label));
+    back_btn.update_property(&[gtk::accessible::Property::Label(&back_label)]);
 
     let start_btn = gtk::Button::new();
     start_btn.set_icon_name("go-first-symbolic");
     start_btn.add_css_class("flat");
-    start_btn.set_tooltip_text(Some(&tr("Start of Surah")));
+    let start_label = tr("Start of Surah");
+    start_btn.set_tooltip_text(Some(&start_label));
+    start_btn.update_property(&[gtk::accessible::Property::Label(&start_label)]);
 
     let header_start = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     header_start.set_valign(gtk::Align::Center);
@@ -2066,15 +2112,15 @@ pub fn create_surah_view(
     }
     header_center.set_center_widget(Some(&title_box));
 
-    let bookmark_toggle_btn = gtk::Button::builder()
-        .icon_name("user-bookmarks-symbolic")
-        .has_frame(false)
-        .build();
-    bookmark_toggle_btn.set_tooltip_text(Some(&tr("Bookmark")));
+    let bookmark_toggle_btn = gtk::ToggleButton::new();
+    bookmark_toggle_btn.set_icon_name("user-bookmarks-symbolic");
+    bookmark_toggle_btn.set_has_frame(false);
 
     let bookmarks_btn = gtk::Button::new();
     bookmarks_btn.add_css_class("flat");
-    bookmarks_btn.set_tooltip_text(Some(&tr("Bookmarks")));
+    let bookmarks_label = tr("Bookmarks");
+    bookmarks_btn.set_tooltip_text(Some(&bookmarks_label));
+    bookmarks_btn.update_property(&[gtk::accessible::Property::Label(&bookmarks_label)]);
     let bookmarks_btn_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let bookmarks_icon = gtk::Image::from_icon_name("user-bookmarks-symbolic");
     let dropdown_icon = gtk::Image::from_icon_name("pan-down-symbolic");
@@ -2085,7 +2131,9 @@ pub fn create_surah_view(
     let typography_btn = gtk::MenuButton::new();
     typography_btn.set_icon_name("preferences-desktop-font-symbolic");
     typography_btn.add_css_class("flat");
-    typography_btn.set_tooltip_text(Some(&tr("Typography Options")));
+    let typography_label = tr("Typography Options");
+    typography_btn.set_tooltip_text(Some(&typography_label));
+    typography_btn.update_property(&[gtk::accessible::Property::Label(&typography_label)]);
 
     let typography_popover = gtk::Popover::new();
     let typography_outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -2850,10 +2898,16 @@ pub fn create_surah_view(
 
     let prev_btn = gtk::Button::new();
     prev_btn.set_icon_name("go-previous-symbolic");
+    let previous_page_label = tr("Previous Page");
+    prev_btn.set_tooltip_text(Some(&previous_page_label));
+    prev_btn.update_property(&[gtk::accessible::Property::Label(&previous_page_label)]);
     prev_btn.set_sensitive(initial_page > 1 || surah_number > 1);
 
     let next_btn = gtk::Button::new();
     next_btn.set_icon_name("go-next-symbolic");
+    let next_page_label = tr("Next Page");
+    next_btn.set_tooltip_text(Some(&next_page_label));
+    next_btn.update_property(&[gtk::accessible::Property::Label(&next_page_label)]);
     next_btn.set_sensitive(initial_page < total_pages || surah_number < 114);
 
     let nav_center = gtk::CenterBox::new();
@@ -2887,11 +2941,19 @@ pub fn create_surah_view(
     );
     content_stack.insert_child_after(&toolbar, Some(&scrolled));
 
-    rec_play_btn.set_icon_name(if crate::audio::is_reciting() {
+    let reciting_at_build = crate::audio::is_reciting();
+    rec_play_btn.set_icon_name(if reciting_at_build {
         "media-playback-pause-symbolic"
     } else {
         "media-playback-start-symbolic"
     });
+    let initial_play_label = if reciting_at_build {
+        tr("Pause")
+    } else {
+        tr("Play")
+    };
+    rec_play_btn.set_tooltip_text(Some(&initial_play_label));
+    rec_play_btn.update_property(&[gtk::accessible::Property::Label(&initial_play_label)]);
 
     let sync_nav: Rc<dyn Fn()> = {
         let rec_state_nav = rec_state.clone();
@@ -2938,6 +3000,7 @@ pub fn create_surah_view(
     let rebuild_header_title = header_title.clone();
     let rebuild_header_extra = header_extra.clone();
     let rebuild_sync_nav = sync_nav.clone();
+    let rebuild_bookmark_button = bookmark_toggle_btn.clone();
     *rebuild_fn.borrow_mut() = Some(Box::new(move || {
         let page = *rebuild_current_page.borrow();
         let verse = rebuild_rec_state.borrow().selected_verse.get();
@@ -2981,6 +3044,7 @@ pub fn create_surah_view(
         rebuild_config.set_quran_last_surah_number(Some(rebuild_surah_number));
         rebuild_config.set_quran_last_page(Some(page));
         rebuild_config.save();
+        set_bookmark_state(&rebuild_bookmark_button, page, &rebuild_config);
 
         if let Some((selected_surah_number, _)) = verse
             .filter(|(candidate_surah_number, _)| *candidate_surah_number != rebuild_surah_number)
@@ -3169,6 +3233,7 @@ pub fn create_surah_view(
                 "media-playback-start-symbolic"
             });
             play_btn.set_tooltip_text(Some(&play_tooltip));
+            play_btn.update_property(&[gtk::accessible::Property::Label(&play_tooltip)]);
             sync_nav_play_state();
         })
     };
@@ -3190,8 +3255,8 @@ pub fn create_surah_view(
             if finished_surah_number != playing_surah_number || !currently_playing {
                 return;
             }
-            // Kind is updated before the notify runs, so this is post-transition:
-            // true = still chaining, false = the recitation ended.
+            // The playback state is updated before this notify runs, so this is
+            // post-transition: true = still chaining, false = recitation ended.
             if crate::audio::is_reciting() {
                 let next_verse = verse + 1;
                 event_rec_state
@@ -3449,14 +3514,22 @@ pub fn create_surah_view(
         }
     }
 
-    fn set_bookmark_state(button: &gtk::Button, page: u32, config: &AppConfig) {
+    fn set_bookmark_state(button: &gtk::ToggleButton, page: u32, config: &AppConfig) {
         let active = is_page_bookmarked(config, page);
+        button.set_active(active);
         if active {
             button.add_css_class("accent");
         } else {
             button.remove_css_class("accent");
         }
         button.set_icon_name("user-bookmarks-symbolic");
+        let label = if active {
+            tr("Remove Bookmark")
+        } else {
+            tr("Add Bookmark")
+        };
+        button.set_tooltip_text(Some(&label));
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
     }
 
     set_bookmark_state(&bookmark_btn_for_toggle_init, initial_page, &config);
@@ -3464,25 +3537,16 @@ pub fn create_surah_view(
     let config_for_toggle = config_for_bm_toggle.clone();
     bookmark_toggle_btn.connect_clicked(move |button| {
         let page = *current_page_for_bm.borrow();
-        let is_bookmarked = is_page_bookmarked(&config_for_toggle, page);
-        if is_bookmarked {
-            let mut bookmarks = config_for_toggle.quran_bookmarks();
-            bookmarks.retain(|bookmark| bookmark.page != page);
-            config_for_toggle.set_quran_bookmarks(bookmarks);
-        } else {
-            let mut bookmarks = config_for_toggle.quran_bookmarks();
-            bookmarks.push(bookmark_for_page(page));
-            bookmarks.sort_by_key(|bookmark| bookmark.page);
-            bookmarks.dedup_by_key(|bookmark| bookmark.page);
-            config_for_toggle.set_quran_bookmarks(bookmarks);
-        }
+        let mut bookmarks = config_for_toggle.quran_bookmarks();
+        let bookmark_added = toggle_bookmark(&mut bookmarks, bookmark_for_page(page));
+        config_for_toggle.set_quran_bookmarks(bookmarks);
         config_for_toggle.save();
         set_bookmark_state(button, page, &config_for_toggle);
         set_bookmark_state(&bookmark_btn_for_toggle_in_toggle, page, &config_for_toggle);
-        let msg = if is_bookmarked {
-            tr("Bookmark removed")
-        } else {
+        let msg = if bookmark_added {
             tr("Bookmark added")
+        } else {
+            tr("Bookmark removed")
         };
         toast_overlay_for_toggle.add_toast(adw::Toast::new(&msg));
     });
@@ -3833,5 +3897,54 @@ mod tests {
                 page
             );
         }
+    }
+
+    #[test]
+    fn end_of_juz_boundary_handles_starts_midpoints_and_cross_surah() {
+        ensure_resources();
+        assert_eq!(
+            compute_stop_boundary(1, 1, StopCondition::Juz),
+            Some((2, 141)),
+            "first Juz starts at 1:1 and ends before 2:142"
+        );
+        assert_eq!(
+            compute_stop_boundary(1, 7, StopCondition::Juz),
+            Some((2, 141)),
+            "mid-Juz 1 must end before the next Juz marker"
+        );
+        assert_eq!(
+            compute_stop_boundary(2, 200, StopCondition::Juz),
+            Some((2, 252)),
+            "mid-Juz 2 must stop at the verse before its next marker"
+        );
+        assert_eq!(
+            compute_stop_boundary(13, 10, StopCondition::Juz),
+            Some((14, 52)),
+            "Juz 13 crosses from Surah 13 into Surah 14"
+        );
+        assert_eq!(
+            compute_stop_boundary(78, 1, StopCondition::Juz),
+            Some((114, 6)),
+            "Juz 30 ends at the last verse of Surah 114"
+        );
+        assert_eq!(
+            compute_stop_boundary(114, 6, StopCondition::Juz),
+            Some((114, 6)),
+            "the last verse still belongs to Juz 30"
+        );
+    }
+
+    #[test]
+    fn bookmark_toggle_uses_stored_membership() {
+        let mut bookmarks = Vec::new();
+        let page_two = QuranBookmark {
+            page: 2,
+            surah_number: 2,
+            verse: 1,
+        };
+        assert!(toggle_bookmark(&mut bookmarks, page_two.clone()));
+        assert_eq!(bookmarks, vec![page_two.clone()]);
+        assert!(!toggle_bookmark(&mut bookmarks, page_two));
+        assert!(bookmarks.is_empty());
     }
 }

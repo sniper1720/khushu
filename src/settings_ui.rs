@@ -81,6 +81,13 @@ pub fn open_fonts_settings() {
 }
 
 pub fn find_toast_overlay(window: &adw::ApplicationWindow) -> Option<adw::ToastOverlay> {
+    window
+        .content()
+        .as_ref()
+        .and_then(find_toast_overlay_in_widget)
+}
+
+pub fn find_toast_overlay_in_widget(root: &gtk::Widget) -> Option<adw::ToastOverlay> {
     fn search(widget: &gtk::Widget) -> Option<adw::ToastOverlay> {
         if let Some(overlay) = widget.downcast_ref::<adw::ToastOverlay>() {
             return Some(overlay.clone());
@@ -94,7 +101,7 @@ pub fn find_toast_overlay(window: &adw::ApplicationWindow) -> Option<adw::ToastO
         }
         None
     }
-    window.content().as_ref().and_then(search)
+    search(root)
 }
 
 /// Builds the "Connected Mosque" status subtitle from a cached Mawaqit schedule.
@@ -431,6 +438,7 @@ pub struct SettingsUiContext {
     pub sound_combo: ComboRow,
     pub sound_model: gtk::StringList,
     pub preset_files: Vec<String>,
+    pub sound_restoring: Rc<Cell<bool>>,
     pub mute_toggle: adw::SwitchRow,
     pub volume_row: adw::SpinRow,
     pub test_audio_button: Button,
@@ -2141,15 +2149,35 @@ pub fn setup_settings_ui<'a>(
     let window_clone_sound = window.clone();
     let config_sound = config.clone();
     let preset_files_clone = preset_files.clone();
+    let sound_restoring_for_combo = Rc::new(Cell::new(false));
+    let sound_dialog_generation = Rc::new(Cell::new(0_u64));
 
+    let sound_restoring_for_notify = sound_restoring_for_combo.clone();
+    let sound_generation_for_notify = sound_dialog_generation.clone();
+    let config_for_sound_notify = config_sound.clone();
     sound_combo.connect_selected_notify(move |combo| {
+        if sound_restoring_for_notify.get() {
+            return;
+        }
+        let generation = sound_generation_for_notify.get().wrapping_add(1);
+        sound_generation_for_notify.set(generation);
         let index = combo.selected() as usize;
 
         if index == 0 {
-            config_sound.set_adhan_sound_path(None);
-            config_sound.save();
+            config_for_sound_notify.set_adhan_sound_path(None);
+            config_for_sound_notify.save();
             combo.set_subtitle(&tr("Using builtin default"));
         } else if index == 1 {
+            // Restore the committed selection while the chooser is open so a
+            // canceled or invalid pick never leaves Custom File displayed.
+            sound_restoring_for_notify.set(true);
+            apply_sound_combo_state(
+                combo,
+                &preset_files_clone,
+                config_for_sound_notify.adhan_sound_path().as_deref(),
+            );
+            sound_restoring_for_notify.set(false);
+
             let file_filter = gtk::FileFilter::new();
             file_filter.set_name(Some(&tr("Audio Files")));
             file_filter.add_mime_type("audio/mpeg");
@@ -2167,24 +2195,52 @@ pub fn setup_settings_ui<'a>(
 
             let combo_dialog = combo.clone();
             let parent_window = window_clone_sound.clone();
+            let presets_for_dialog = preset_files_clone.clone();
+            let config_for_dialog = config_for_sound_notify.clone();
+            let restoring_for_dialog = sound_restoring_for_notify.clone();
+            let generation_for_dialog = sound_generation_for_notify.clone();
 
             gtk::glib::spawn_future_local(async move {
-                if let Ok(file) = dialog.open_future(Some(&parent_window)).await
-                    && let Some(path) = file.path()
-                    && let Some(path_str) = path.to_str()
-                {
-                    let combo_owned = combo_dialog.clone();
-                    let parent = parent_window.clone();
-                    crate::audio::validate_audio_async(path_str.to_string(), combo_owned, parent);
+                let Ok(file) = dialog.open_future(Some(&parent_window)).await else {
+                    return;
+                };
+                let Some(path_str) = file
+                    .path()
+                    .and_then(|path| path.to_str().map(str::to_string))
+                else {
+                    return;
+                };
+                if generation_for_dialog.get() != generation {
+                    return;
                 }
+                if !crate::audio::validate_audio_file(&path_str) {
+                    if generation_for_dialog.get() == generation
+                        && let Some(overlay) = find_toast_overlay(&parent_window)
+                    {
+                        overlay.add_toast(adw::Toast::new(&tr(
+                            "File not usable or unsupported format",
+                        )));
+                    }
+                    return;
+                }
+                if generation_for_dialog.get() != generation {
+                    return;
+                }
+                config_for_dialog.set_adhan_sound_path(Some(path_str.clone()));
+                config_for_dialog.save();
+                restoring_for_dialog.set(true);
+                apply_sound_combo_state(&combo_dialog, &presets_for_dialog, Some(&path_str));
+                restoring_for_dialog.set(false);
             });
         } else {
             let mut path = PathBuf::from("assets/audio");
-            let file_name = &preset_files_clone[index - 2];
+            let Some(file_name) = preset_files_clone.get(index - 2) else {
+                return;
+            };
             path.push(file_name);
             if let Some(path_str) = path.to_str() {
-                config_sound.set_adhan_sound_path(Some(path_str.to_string()));
-                config_sound.save();
+                config_for_sound_notify.set_adhan_sound_path(Some(path_str.to_string()));
+                config_for_sound_notify.save();
                 combo.set_subtitle(path_str);
             }
         }
@@ -2347,6 +2403,7 @@ pub fn setup_settings_ui<'a>(
         sound_combo: sound_combo.clone(),
         sound_model: model.clone(),
         preset_files,
+        sound_restoring: sound_restoring_for_combo,
         mute_toggle: mute_toggle.clone(),
         volume_row: volume_row.clone(),
         test_audio_button,
@@ -2698,6 +2755,7 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
         preset_labels.push(adhan_preset_label(name));
     }
     let preset_refs: Vec<&str> = preset_labels.iter().map(|item| item.as_str()).collect();
+    ctx.sound_restoring.set(true);
     ctx.sound_model
         .splice(0, ctx.sound_model.n_items(), &preset_refs);
     ctx.sound_combo.set_title(&tr("Adhan Sound"));
@@ -2707,6 +2765,7 @@ pub fn update_settings_ui_lang(ctx: &SettingsUiContext, language: &str) {
         &ctx.preset_files,
         ctx.config.adhan_sound_path().as_deref(),
     );
+    ctx.sound_restoring.set(false);
 
     ctx.mute_toggle.set_title(&tr("Mute Adhan"));
     ctx.mute_toggle

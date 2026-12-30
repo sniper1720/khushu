@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::config::AppConfig;
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with_args};
 
 #[derive(Clone, Debug)]
 pub(crate) struct ReciterInfo {
@@ -49,18 +49,7 @@ pub(crate) const RECITERS: &[ReciterInfo] = &[
 ];
 
 fn count_downloaded_verses(reciter_slug: &str) -> usize {
-    let cache_dir = format!(
-        "{}/khushu/recitations/{}",
-        glib::user_cache_dir().to_string_lossy(),
-        reciter_slug
-    );
-    let path = std::path::Path::new(&cache_dir);
-    if !path.exists() {
-        return 0;
-    }
-    std::fs::read_dir(path)
-        .map(|entries| entries.filter_map(|entry| entry.ok()).count())
-        .unwrap_or(0)
+    crate::audio::count_downloaded_verse_files(reciter_slug)
 }
 
 fn total_quran_verses() -> u32 {
@@ -71,13 +60,17 @@ fn total_quran_verses() -> u32 {
     total
 }
 
-fn delete_downloaded_reciter(reciter_slug: &str) {
+fn delete_downloaded_reciter(reciter_slug: &str) -> std::io::Result<()> {
     let cache_dir = format!(
         "{}/khushu/recitations/{}",
         glib::user_cache_dir().to_string_lossy(),
         reciter_slug
     );
-    let _ = std::fs::remove_dir_all(&cache_dir);
+    match std::fs::remove_dir_all(&cache_dir) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn open_reciter_dialog(
@@ -150,10 +143,14 @@ pub(crate) fn open_reciter_dialog(
     let download_label = tr("Download");
     let download_tooltip = tr("Download for offline use");
     let downloading_label = tr("Downloading...");
+    let delete_title_template = tr("Delete {}?");
+    let delete_body_template =
+        tr("{} downloaded verses will be removed. You can download them again later.");
 
     let button_map: Rc<RefCell<HashMap<String, gtk::Button>>> =
         Rc::new(RefCell::new(HashMap::new()));
-    let (dl_tx, dl_rx) = std::sync::mpsc::channel::<(String, i32)>();
+    let (dl_tx, dl_rx) = std::sync::mpsc::channel::<(String, i32, u32, u32)>();
+    let alert_parent: gtk::Widget = parent.as_ref().clone();
 
     for (reciter_index, reciter) in RECITERS.iter().enumerate() {
         let row = adw::ActionRow::new();
@@ -194,12 +191,54 @@ pub(crate) fn open_reciter_dialog(
         let not_downloaded_c = not_downloaded.clone();
         let download_label_c = download_label.clone();
         let downloading_label_c = downloading_label.clone();
+        let delete_label_c = delete_label.clone();
+        let download_tooltip_c = download_tooltip.clone();
+        let delete_title_c = delete_title_template.clone();
+        let delete_body_c = delete_body_template.clone();
+        let parent_c = alert_parent.clone();
+        let display_c = reciter.display;
         action_btn.connect_clicked(move |button| {
             let downloaded_now = count_downloaded_verses(&slug_c);
             if downloaded_now > 0 {
-                delete_downloaded_reciter(&slug_c);
-                button.set_label(&download_label_c);
-                row_c.set_subtitle(&not_downloaded_c);
+                let target_slug = slug_c.clone();
+                let target_row = row_c.clone();
+                let target_button = button.clone();
+                let alert_parent = parent_c.clone();
+                let delete_title = delete_title_c.replacen("{}", &tr(display_c), 1);
+                let delete_body = delete_body_c.replacen("{}", &downloaded_now.to_string(), 1);
+                let download_label_inner = download_label_c.clone();
+                let download_tooltip_inner = download_tooltip_c.clone();
+                let not_downloaded_inner = not_downloaded_c.clone();
+                let dialog = adw::AlertDialog::builder()
+                    .heading(&delete_title)
+                    .body(&delete_body)
+                    .build();
+                dialog.add_response("cancel", &tr("Cancel"));
+                dialog.add_response("delete", &delete_label_c);
+                dialog.set_default_response(Some("cancel"));
+                dialog.set_close_response("cancel");
+                dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+                glib::spawn_future_local(async move {
+                    if dialog.choose_future(Some(&alert_parent)).await == "delete" {
+                        match delete_downloaded_reciter(&target_slug) {
+                            Ok(()) => {
+                                target_button.set_label(&download_label_inner);
+                                target_button.set_tooltip_text(Some(&download_tooltip_inner));
+                                target_row.set_subtitle(&not_downloaded_inner);
+                            }
+                            Err(error) => {
+                                log::error!("Failed to delete recitation cache: {error}");
+                                if let Some(overlay) =
+                                    crate::settings_ui::find_toast_overlay_in_widget(&alert_parent)
+                                {
+                                    overlay.add_toast(adw::Toast::new(&tr(
+                                        "Could not delete downloaded verses.",
+                                    )));
+                                }
+                            }
+                        }
+                    }
+                });
             } else {
                 button.set_label(&downloading_label_c);
                 button.set_sensitive(false);
@@ -207,13 +246,19 @@ pub(crate) fn open_reciter_dialog(
                 let row_index_c = row_index;
                 let slug_for_thread = slug_c.clone();
                 std::thread::spawn(move || {
+                    let mut successes = 0_u32;
+                    let mut failed = 0_u32;
                     for surah_number in 1..=114 {
                         let verses = crate::quran::surah_total_verses(surah_number).unwrap_or(0);
                         for verse in 1..=verses {
-                            crate::audio::download_verse(&slug_for_thread, surah_number, verse);
+                            if crate::audio::download_verse(&slug_for_thread, surah_number, verse) {
+                                successes += 1;
+                            } else {
+                                failed += 1;
+                            }
                         }
                     }
-                    let _ = sender_c.send((slug_for_thread, row_index_c));
+                    let _ = sender_c.send((slug_for_thread, row_index_c, successes, failed));
                 });
             }
         });
@@ -256,6 +301,9 @@ pub(crate) fn open_reciter_dialog(
     let list_box_poll_c = list_box.clone();
     let verses_template_c = verses_template.clone();
     let delete_label_c = delete_label.clone();
+    let download_label_c = download_label.clone();
+    let delete_tooltip_c = delete_tooltip.clone();
+    let download_tooltip_c = download_tooltip.clone();
 
     let download_poll: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
     let download_poll_on_close = download_poll.clone();
@@ -266,19 +314,39 @@ pub(crate) fn open_reciter_dialog(
     });
 
     let download_poll_id = glib::timeout_add_local(Duration::from_millis(200), move || {
-        while let Ok((slug, index)) = dl_rx.lock().unwrap().try_recv() {
+        while let Ok((slug, index, successes, failed)) = dl_rx.lock().unwrap().try_recv() {
+            let complete = failed == 0 && successes >= total_c;
             if let Some(button) = button_map_c.borrow().get(&slug) {
-                button.set_label(&delete_label_c);
+                button.set_label(if complete {
+                    &delete_label_c
+                } else {
+                    &download_label_c
+                });
+                button.set_tooltip_text(Some(if complete {
+                    &delete_tooltip_c
+                } else {
+                    &download_tooltip_c
+                }));
                 button.set_sensitive(true);
             }
             if let Some(row) = list_box_poll_c.row_at_index(index)
                 && let Some(action_row) = row.downcast_ref::<adw::ActionRow>()
             {
-                action_row.set_subtitle(
-                    &verses_template_c
+                let subtitle = if failed > 0 {
+                    tr_with_args(
+                        "{} / {} verses downloaded; {} failed",
+                        &[
+                            &successes.to_string(),
+                            &total_c.to_string(),
+                            &failed.to_string(),
+                        ],
+                    )
+                } else {
+                    verses_template_c
                         .replacen("{}", &total_c.to_string(), 1)
-                        .replacen("{}", &total_c.to_string(), 1),
-                );
+                        .replacen("{}", &total_c.to_string(), 1)
+                };
+                action_row.set_subtitle(&subtitle);
             }
         }
         glib::ControlFlow::Continue

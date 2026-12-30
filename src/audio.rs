@@ -10,15 +10,27 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
-use adw::prelude::*;
 use gtk4::glib;
-use libadwaita as adw;
 
-use crate::config::AppConfig;
 use crate::i18n::tr;
+
+const VERSE_DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const VERSE_DOWNLOAD_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
 
 static AUDIO_SENDER: OnceLock<Sender<AudioCommand>> = OnceLock::new();
 static BUILTIN_AUDIO: OnceLock<HashMap<String, Vec<u8>>> = OnceLock::new();
+static VERSE_DOWNLOAD_CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+
+fn verse_download_client() -> &'static reqwest::blocking::Client {
+    VERSE_DOWNLOAD_CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .user_agent(crate::USER_AGENT)
+            .connect_timeout(VERSE_DOWNLOAD_CONNECT_TIMEOUT)
+            .timeout(VERSE_DOWNLOAD_TOTAL_TIMEOUT)
+            .build()
+            .expect("Failed to create blocking HTTP client")
+    })
+}
 
 /// Where an Adhan playback was started. Controls action scoping and whether the
 /// notification uses the prayer or test lifecycle.
@@ -147,21 +159,41 @@ fn spawn_downloader(outcome_tx: Sender<DownloadOutcome>) -> Sender<DownloadReque
     req_tx
 }
 
-// Folds every queued download outcome into the set of verses known to be on
-// disk, and returns how many were newly recorded. Extracted from the audio
-// loop so the bookkeeping can be tested without the audio device or the
-// network fetch that produces the outcomes.
+// Applies every queued download outcome to the downloaded and failed sets.
+// A successful retry clears an earlier failure for the same verse; returns the
+// number of verses newly recorded as downloaded.
 fn record_downloaded_verses(
     outcome_rx: &Receiver<DownloadOutcome>,
     downloaded: &mut HashSet<(u32, u32)>,
+    failed: &mut HashSet<(u32, u32)>,
 ) -> usize {
     let mut newly_downloaded = 0;
     while let Ok(outcome) = outcome_rx.try_recv() {
-        if outcome.ok && downloaded.insert((outcome.surah_number, outcome.verse)) {
-            newly_downloaded += 1;
+        let key = (outcome.surah_number, outcome.verse);
+        if outcome.ok {
+            failed.remove(&key);
+            if downloaded.insert(key) {
+                newly_downloaded += 1;
+            }
+        } else {
+            failed.insert(key);
         }
     }
     newly_downloaded
+}
+
+fn notify_recitation_unavailable() {
+    // Called from the audio worker; GApplication notification APIs belong on
+    // the main context.
+    glib::MainContext::default().invoke(|| {
+        crate::notifications::show_notification(
+            &tr("Recitation unavailable"),
+            &tr("Could not load this verse. Check your connection and try again."),
+            crate::notifications::NotificationKind::General,
+            &tr("Open Khushu"),
+            None,
+        );
+    });
 }
 
 fn ensure_audio_thread() -> &'static Sender<AudioCommand> {
@@ -269,54 +301,58 @@ fn notify_playback_state(state: PlaybackState) {
 // subscribers, and drop callbacks whose view was torn down.
 fn notify_recitation_state(is_reciting: bool) {
     glib::MainContext::default().invoke(move || {
-        RECITATION_STATE_CALLBACKS.with(|registry| {
-            let mut callbacks = registry.borrow_mut();
-            callbacks.retain(|callback| callback.upgrade().is_some());
-            for callback in callbacks.iter() {
-                if let Some(callback) = callback.upgrade() {
-                    callback(is_reciting);
-                }
-            }
+        let callbacks: Vec<_> = RECITATION_STATE_CALLBACKS.with(|registry| {
+            let mut registry = registry.borrow_mut();
+            registry.retain(|callback| callback.upgrade().is_some());
+            registry.iter().filter_map(Weak::upgrade).collect()
         });
+        for callback in callbacks {
+            callback(is_reciting);
+        }
     });
 }
 
 fn notify_verse_finished(surah_number: u32, verse: u32) {
     glib::MainContext::default().invoke(move || {
-        VERSE_FINISHED_CALLBACKS.with(|registry| {
-            let mut callbacks = registry.borrow_mut();
-            callbacks.retain(|callback| callback.upgrade().is_some());
-            for callback in callbacks.iter() {
-                if let Some(callback) = callback.upgrade() {
-                    callback(surah_number, verse);
-                }
-            }
+        let callbacks: Vec<_> = VERSE_FINISHED_CALLBACKS.with(|registry| {
+            let mut registry = registry.borrow_mut();
+            registry.retain(|callback| callback.upgrade().is_some());
+            registry.iter().filter_map(Weak::upgrade).collect()
         });
+        for callback in callbacks {
+            callback(surah_number, verse);
+        }
     });
 }
 
-fn validate_audio_file(path: &str) -> bool {
+pub(crate) fn validate_audio_file(path: &str) -> bool {
     std::fs::File::open(path)
         .ok()
         .and_then(|file| Decoder::new(std::io::BufReader::new(file)).ok())
         .is_some()
 }
 
-pub fn validate_audio_async(path: String, combo: adw::ComboRow, parent: adw::ApplicationWindow) {
-    if validate_audio_file(&path) {
-        let config = AppConfig::load();
-        config.set_adhan_sound_path(Some(path.clone()));
-        config.save();
-        gtk4::glib::spawn_future_local(async move {
-            combo.set_subtitle(&path);
-        });
-    } else if let Some(overlay) = crate::settings_ui::find_toast_overlay(&parent) {
-        gtk4::glib::spawn_future_local(async move {
-            overlay.add_toast(adw::Toast::new(&tr(
-                "File not usable or unsupported format",
-            )));
-        });
-    }
+pub(crate) fn count_downloaded_verse_files(reciter_slug: &str) -> usize {
+    let cache_dir = format!(
+        "{}/khushu/recitations/{}",
+        glib::user_cache_dir().to_string_lossy(),
+        reciter_slug
+    );
+    let Ok(entries) = std::fs::read_dir(cache_dir) else {
+        return 0;
+    };
+    entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            let file_name = entry.file_name();
+            let file_name = file_name.to_string_lossy();
+            let bytes = file_name.as_bytes();
+            bytes.len() == 10
+                && bytes[..6].iter().all(u8::is_ascii_digit)
+                && &bytes[6..] == b".mp3"
+                && entry.metadata().is_ok_and(|metadata| metadata.len() > 0)
+        })
+        .count()
 }
 
 fn get_builtin_bytes(path_str: &str) -> Option<&'static [u8]> {
@@ -369,32 +405,44 @@ pub(crate) fn cache_path(reciter: &str, surah_number: u32, verse: u32) -> String
 pub(crate) fn download_verse(reciter: &str, surah_number: u32, verse: u32) -> bool {
     let path = cache_path(reciter, surah_number, verse);
     if Path::new(&path).exists() {
-        return true;
+        if validate_audio_file(&path) {
+            return true;
+        }
+        let _ = std::fs::remove_file(&path);
     }
     let url = format!(
         "https://everyayah.com/data/{}/{:03}{:03}.mp3",
         reciter, surah_number, verse
     );
     log::info!("Downloading: {}", url);
-    match reqwest::blocking::get(&url) {
-        Ok(resp) => match resp.bytes() {
-            Ok(bytes) => {
-                if let Some(parent) = Path::new(&path).parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                std::fs::write(&path, &bytes).ok();
-                true
-            }
-            Err(err) => {
-                log::error!("Failed to read response bytes for {}: {}", url, err);
-                false
-            }
-        },
+    let response = match verse_download_client().get(&url).send() {
+        Ok(response) => response,
         Err(err) => {
             log::error!("Failed to download {}: {}", url, err);
-            false
+            return false;
         }
+    };
+    if let Err(err) = response.error_for_status_ref() {
+        log::error!("Download HTTP status failed for {}: {}", url, err);
+        return false;
     }
+    let bytes = match response.bytes() {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            log::error!("Failed to read response bytes for {}: {}", url, err);
+            return false;
+        }
+    };
+    if Decoder::new(Cursor::new(bytes.clone())).is_err() {
+        log::error!("Downloaded file is not usable audio: {}", url);
+        return false;
+    }
+    if let Err(err) = crate::config::write_file_atomically(Path::new(&path), bytes.as_ref(), 0o600)
+    {
+        log::error!("Failed to cache {}: {}", path, err);
+        return false;
+    }
+    true
 }
 
 fn load_verse_to_player(reciter: &str, surah_number: u32, verse: u32, player: &Player) -> bool {
@@ -405,6 +453,7 @@ fn load_verse_to_player(reciter: &str, surah_number: u32, verse: u32, player: &P
             return true;
         } else {
             log::error!("Failed to decode cached verse: {}", path);
+            let _ = std::fs::remove_file(&path);
         }
     }
     false
@@ -433,9 +482,10 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
     let mut last_preloaded: u32 = 0;
     let mut prev_player_len: usize = 0;
     let mut downloaded: HashSet<(u32, u32)> = HashSet::new();
+    let mut download_failed: HashSet<(u32, u32)> = HashSet::new();
 
     loop {
-        record_downloaded_verses(&outcome_rx, &mut downloaded);
+        record_downloaded_verses(&outcome_rx, &mut downloaded, &mut download_failed);
 
         match receiver.recv_timeout(Duration::from_millis(200)) {
             Ok(command) => match command {
@@ -459,6 +509,7 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     }
                     verse_queue.clear();
                     downloaded.clear();
+                    download_failed.clear();
                     is_reciting = false;
                     pending_first_verse = false;
                     if was_reciting {
@@ -505,6 +556,7 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     current_verse_surah_number = surah_number;
                     current_verse_num = verse;
                     downloaded.clear();
+                    download_failed.clear();
                     pending_first_verse = true;
 
                     let player = Player::connect_new(device_sink.mixer());
@@ -532,6 +584,7 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     }
                     verse_queue.clear();
                     downloaded.clear();
+                    download_failed.clear();
                     is_reciting = true;
                     current_reciter = reciter.clone();
                     current_verse_surah_number = surah_number;
@@ -583,6 +636,7 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     }
                     verse_queue.clear();
                     downloaded.clear();
+                    download_failed.clear();
                     is_reciting = false;
                     pending_first_verse = false;
                     set_playback_state(PlaybackState::Idle);
@@ -600,6 +654,7 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     }
                     verse_queue.clear();
                     downloaded.clear();
+                    download_failed.clear();
                     is_reciting = false;
                     pending_first_verse = false;
                     set_playback_state(PlaybackState::Idle);
@@ -619,26 +674,55 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                     }
 
                     if pending_first_verse {
-                        if downloaded.remove(&(current_verse_surah_number, current_verse_num))
-                            && load_verse_to_player(
+                        if download_failed.remove(&(current_verse_surah_number, current_verse_num))
+                        {
+                            log::error!("Failed to download the first recitation verse");
+                            notify_recitation_unavailable();
+                            player.stop();
+                            verse_queue.clear();
+                            pending_first_verse = false;
+                            is_reciting = false;
+                            set_playback_state(PlaybackState::Idle);
+                            notify_recitation_state(false);
+                        } else if downloaded
+                            .remove(&(current_verse_surah_number, current_verse_num))
+                        {
+                            if load_verse_to_player(
                                 &current_reciter,
                                 current_verse_surah_number,
                                 current_verse_num,
                                 player,
-                            )
-                        {
-                            pending_first_verse = false;
+                            ) {
+                                pending_first_verse = false;
+                            } else {
+                                log::error!("Failed to load the downloaded first recitation verse");
+                                notify_recitation_unavailable();
+                                player.stop();
+                                verse_queue.clear();
+                                pending_first_verse = false;
+                                is_reciting = false;
+                                set_playback_state(PlaybackState::Idle);
+                                notify_recitation_state(false);
+                            }
                         }
                     } else if current_len <= 1 && !verse_queue.is_empty() {
                         let next = verse_queue[0];
-                        if downloaded.remove(&(current_verse_surah_number, next)) {
-                            verse_queue.remove(0);
+                        if download_failed.remove(&(current_verse_surah_number, next)) {
+                            log::error!("Failed to download the next recitation verse");
+                            notify_recitation_unavailable();
+                            player.stop();
+                            verse_queue.clear();
+                            is_reciting = false;
+                            set_playback_state(PlaybackState::Idle);
+                            notify_recitation_state(false);
+                        } else if downloaded.remove(&(current_verse_surah_number, next)) {
                             if load_verse_to_player(
                                 &current_reciter,
                                 current_verse_surah_number,
                                 next,
                                 player,
                             ) {
+                                verse_queue.remove(0);
                                 current_verse_num = next;
                                 last_preloaded = next;
 
@@ -653,11 +737,23 @@ fn run_audio_loop(receiver: Receiver<AudioCommand>) {
                                         verse: next_preload,
                                     });
                                 }
+                            } else {
+                                log::error!("Failed to load the downloaded recitation verse");
+                                notify_recitation_unavailable();
+                                player.stop();
+                                verse_queue.clear();
+                                is_reciting = false;
+                                set_playback_state(PlaybackState::Idle);
+                                notify_recitation_state(false);
                             }
                         }
                     }
                     prev_player_len = current_len;
-                    if player.empty() && !pending_first_verse && verse_queue.is_empty() {
+                    if is_reciting
+                        && player.empty()
+                        && !pending_first_verse
+                        && verse_queue.is_empty()
+                    {
                         notify_verse_finished(current_verse_surah_number, current_verse_num);
                         is_reciting = false;
                         set_playback_state(PlaybackState::Idle);
@@ -690,36 +786,35 @@ mod tests {
     }
 
     #[test]
-    fn successful_outcome_records_the_verse() {
+    fn a_later_success_clears_an_earlier_failure() {
         let (outcome_tx, outcome_rx) = channel();
         let mut downloaded = HashSet::new();
+        let mut failed = HashSet::new();
 
-        outcome_tx.send(outcome(true, 114, 1)).unwrap();
+        outcome_tx.send(outcome(false, 114, 3)).unwrap();
+        outcome_tx.send(outcome(true, 114, 3)).unwrap();
 
-        assert_eq!(record_downloaded_verses(&outcome_rx, &mut downloaded), 1);
-        assert!(downloaded.contains(&(114, 1)));
-    }
-
-    #[test]
-    fn failed_outcome_is_not_recorded() {
-        let (outcome_tx, outcome_rx) = channel();
-        let mut downloaded = HashSet::new();
-
-        outcome_tx.send(outcome(false, 114, 2)).unwrap();
-
-        assert_eq!(record_downloaded_verses(&outcome_rx, &mut downloaded), 0);
-        assert!(!downloaded.contains(&(114, 2)));
+        assert_eq!(
+            record_downloaded_verses(&outcome_rx, &mut downloaded, &mut failed),
+            1
+        );
+        assert!(downloaded.contains(&(114, 3)));
+        assert!(!failed.contains(&(114, 3)));
     }
 
     #[test]
     fn repeated_outcome_is_counted_once() {
         let (outcome_tx, outcome_rx) = channel();
         let mut downloaded = HashSet::new();
+        let mut failed = HashSet::new();
 
         outcome_tx.send(outcome(true, 2, 255)).unwrap();
         outcome_tx.send(outcome(true, 2, 255)).unwrap();
 
-        assert_eq!(record_downloaded_verses(&outcome_rx, &mut downloaded), 1);
+        assert_eq!(
+            record_downloaded_verses(&outcome_rx, &mut downloaded, &mut failed),
+            1
+        );
         assert_eq!(downloaded.len(), 1);
     }
 
@@ -727,15 +822,21 @@ mod tests {
     fn mixed_outcomes_record_only_the_successful_ones() {
         let (outcome_tx, outcome_rx) = channel();
         let mut downloaded = HashSet::new();
+        let mut failed = HashSet::new();
 
         outcome_tx.send(outcome(true, 18, 10)).unwrap();
         outcome_tx.send(outcome(false, 18, 11)).unwrap();
         outcome_tx.send(outcome(true, 36, 12)).unwrap();
 
-        assert_eq!(record_downloaded_verses(&outcome_rx, &mut downloaded), 2);
+        assert_eq!(
+            record_downloaded_verses(&outcome_rx, &mut downloaded, &mut failed),
+            2
+        );
         assert_eq!(downloaded.len(), 2);
         assert!(downloaded.contains(&(18, 10)));
         assert!(downloaded.contains(&(36, 12)));
+        assert_eq!(failed.len(), 1);
+        assert!(failed.contains(&(18, 11)));
     }
 
     #[test]
